@@ -46,6 +46,17 @@
             "statusMessage": "AMO outward-action consent gate..."
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/kesim_gate.py\"",
+            "timeout": 15,
+            "statusMessage": "SEO kesim kontrolü (AdsCRM görev yazımı)..."
+          }
+        ]
       }
     ]
   }

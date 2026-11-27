@@ -171,6 +171,7 @@ tek birleşik rapor üretir. **Amaç: eksiksiz audit** — hiçbir faz/adım ses
 
 ## Faz 0 — Preflight + kilit + staleness
 1. **Aktif proje:** session binding → active.json → argüman. Boşsa DURUR #3. Slug'ı yazdır+teyit.
+1a. **Kesim kontrolü (SEO geçişi — kilitten ve her yazımdan ÖNCE):** `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/kesim_guard.py" kontrol --slug <slug> --komut pseo-refresh` çalıştır. **çıkış 2 ise DUR**: proje sunucuya taşınmış bir SEO markası (ya da `shared/kesim.json` okunamadı) — stderr nedenini aynen göster, hiçbir faza geçme, master/AdsCRM'e yazma; iş sunucu Asistanı'nda. Çıkış 0 → devam (kesim.json yoksa hep 0). Aynı kural kodda da zorlanır: `transaction.py` → `KesimError`, AdsCRM → `kesim_gate.py` kancası.
 2. **Eşzamanlılık kilidi** al (`_state/locks/refresh-audit-{slug}.lock`; canlı run varsa DURUR #9; TTL'li).
 3. `project.config.json` + `master.xlsx` var mı? Yoksa DURUR #1.
 4. **Bütçe pre-flight:** tahmini DFS/Scrapling maliyet raporla (bilgi amaçlı — DFS'i durdurmaz).

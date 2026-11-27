@@ -63,6 +63,7 @@ _PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or str(
 if _PLUGIN_ROOT not in sys.path:
     sys.path.insert(0, _PLUGIN_ROOT)
 
+from scripts.hooks import kesim_guard  # noqa: E402
 from scripts.state.outward_log import append_outward  # noqa: E402
 from scripts.state.session_binding import (  # noqa: E402
     current_session_id,
@@ -1318,6 +1319,130 @@ def _gated(payload: dict) -> tuple[str | None, list[Hit]]:
 
 
 # ---------------------------------------------------------------------------
+# Faz 8e — SEO geçişi kesimi: index işlemleri SEO markaları için reddedilir
+# ---------------------------------------------------------------------------
+# kesim.json yoksa bu bölüm hiçbir şey okumaz ve gate'in davranışı aynen kalır.
+# Kesim RED'i onay defterinden ÖNCE gelir: bir onay kesimi aşamaz.
+
+_STDIN_REDIRECT_RE = re.compile(r"(?<![<\d])<(?![<(])\s*([^\s<>|&;]+)")
+
+
+def _is_index_hit(hit: Hit) -> bool:
+    if hit.action in ("index_update", "mcp_submit"):
+        return True
+    return "://" in hit.target and kesim_guard.index_ucu_mu(hit.target)
+
+
+def _has_index_endpoint(text: str) -> bool:
+    """Indexing API / IndexNow (Bing, Yandex, api.indexnow.org) / google.com/ping URL'si."""
+    return any(kesim_guard.index_ucu_mu(u) for u in kesim_guard.urller(text))
+
+
+def _page_urls(text: str) -> list[str]:
+    """Metindeki sayfa URL'leri (iç içe ve yüzde-kodlu dahil; hizmet uçları hariç)."""
+    return [u for u in kesim_guard.urller(text) if not kesim_guard.hizmet_ucu_mu(u)]
+
+
+def _resolve(path: str, cwd: str | None) -> Path:
+    cand = Path(os.path.expanduser(path))
+    return cand if cand.is_absolute() or not cwd else Path(cwd) / cand
+
+
+def _stdin_files(segment: str, tokens: list[str], cwd: str | None, piped: bool) -> list[Path]:
+    """``python3 - < f`` / ``python3 < f`` ve (yorumlayıcıya borulanan) ``cat f``."""
+    if tokens and _is_interpreter(tokens[0].rsplit("/", 1)[-1]):
+        return [_resolve(m, cwd) for m in _STDIN_REDIRECT_RE.findall(segment)]
+    if piped and tokens and tokens[0] == "cat":
+        return [_resolve(t, cwd) for t in tokens[1:] if not t.startswith("-")]
+    return []
+
+
+def _run_files(command: str, cwd: str | None) -> list[Path]:
+    """Komutun yorumlayıcıya verdiği dosyalar; ``cd <dizin> &&`` sonrası göreli yol
+    cd hedefine göre çözülür."""
+    segments = _split_segments(command)
+    piped = any((t := _unwrap_wrappers(_tokenize(s))) and _is_interpreter(t[0].rsplit("/", 1)[-1])
+                for s in segments)
+    found: list[Path] = []
+    for segment in segments:
+        tokens = _unwrap_wrappers(_tokenize(_strip_redirections(segment)))
+        if tokens and tokens[0] == "cd":
+            cwd = str(_resolve(tokens[1], cwd)) if len(tokens) > 1 else os.path.expanduser("~")
+            continue
+        found += _script_files(_strip_redirections(segment), cwd)
+        module = _module_file(segment, cwd)
+        found += [module] if module else []
+        found += _stdin_files(segment, tokens, cwd, piped)
+    return [p for p in found if p.is_file()]
+
+
+def _module_file(segment: str, cwd: str | None) -> Path | None:
+    """``[PYTHONPATH=R] python3 -m a.b`` → R/a/b.py ya da cwd/a/b.py (varsa)."""
+    tokens = _unwrap_wrappers(_tokenize(segment))
+    roots = [cwd] if cwd else []
+    while tokens and _ENV_ASSIGN_RE.match(tokens[0]):
+        name, _, value = tokens[0].partition("=")
+        if name == "PYTHONPATH":
+            roots = value.split(os.pathsep) + roots
+        tokens = tokens[1:]
+    if len(tokens) < 3 or not _is_interpreter(tokens[0].rsplit("/", 1)[-1]) or "-m" not in tokens:
+        return None
+    module = tokens[tokens.index("-m") + 1] if tokens.index("-m") + 1 < len(tokens) else ""
+    for root in roots:
+        cand = Path(os.path.expanduser(root)) / (module.replace(".", "/") + ".py")
+        if module and cand.is_file():
+            return cand
+    return None
+
+
+def _index_script_texts(command: str, cwd: str | None) -> list[str]:
+    """Komutun çalıştırdığı dosyalardan bir index ucuna gidenlerin metni (en çok 1 MB)."""
+    texts: list[str] = []
+    for path in _run_files(command, cwd):
+        if path.stat().st_size > _SCRIPT_SCAN_MAX_BYTES:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if _has_index_endpoint(text):
+            texts.append(text)
+    return texts
+
+
+def _index_texts(payload: dict, hits: list[Hit]) -> list[str] | None:
+    """Index işlemiyse URL aranacak metinler; index işlemi değilse None."""
+    is_index = any(_is_index_hit(h) for h in hits)
+    texts: list[str] = []
+    for name, ti in _tool_variants(payload.get("tool_name") or "", payload.get("tool_input")):
+        if _is_mcp_submit_tool(name) and isinstance(ti, dict):
+            texts.extend(v for v in ti.values() if isinstance(v, str))
+        command = _bash_command(name, ti)
+        if not command:
+            continue
+        scripts = _index_script_texts(command, payload.get("cwd"))
+        bodies = [_request_bodies(_tokenize(seg), command)[0] for seg in _split_segments(command)]
+        is_index = is_index or bool(scripts) or _has_index_endpoint(command) or \
+            any(_has_index_endpoint(b) for b in bodies)
+        texts.extend([command, *bodies, *scripts])
+    return texts if is_index else None
+
+
+def _kesim_index_denial(payload: dict, hits: list[Hit]) -> list[str] | None:
+    """Kesimdeki bir markaya index işlemi → red mesajları; değilse None.
+
+    kesim.json VARKEN beklenmeyen hata → red (kapalı başarısızlık)."""
+    if not kesim_guard.kesim_aktif():
+        return None
+    try:
+        texts = _index_texts(payload, hits)
+        if texts is None:
+            return None
+        urls = [u for text in texts for u in _page_urls(text)]
+        engelli, neden = kesim_guard.index_engelli(urls)
+    except Exception as exc:
+        return [f"BLOCKED (kesim): index kontrolü yapılamadı ({exc!r}) — güvenli tarafta reddedildi"]
+    return [f"BLOCKED (kesim): {neden}"] if engelli else None
+
+
+# ---------------------------------------------------------------------------
 # Decision (IO via injected resolvers; fail-OPEN non-gated, fail-CLOSED gated)
 # ---------------------------------------------------------------------------
 
@@ -1361,6 +1486,9 @@ def evaluate(
     reason, hits = _gated(payload)
     if reason is not None:
         return (2, list(_FORGERY_MESSAGES[reason]))
+    kesim_denied = _kesim_index_denial(payload, hits)
+    if kesim_denied is not None:
+        return (2, kesim_denied)
     if not hits:
         return (0, [])  # not gated -> ALLOW
 

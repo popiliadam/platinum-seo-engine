@@ -26,6 +26,20 @@ if str(_REPO_ROOT) not in sys.path:
 
 
 # --------------------------------------------------------------------------
+# Faz 8e kesim yalıtımı — makinede gerçek shared/kesim.json varken (kesimden sonra
+# operatör Mac'i) yerel suite kırmızıya dönmesin: her test geçici bir HOME ile
+# (~/.config/pseo/config.json okunmaz) ve kesim/workspace ortam değişkenleri
+# olmadan başlar. Bir test bunlara ihtiyaç duyarsa kendi monkeypatch'iyle kurar.
+# --------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _kesim_yalitimi(monkeypatch: pytest.MonkeyPatch, tmp_path_factory) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("ev")))
+    monkeypatch.delenv("PSEO_KESIM_JSON", raising=False)
+    monkeypatch.delenv("PSEO_WORKSPACE_ROOT", raising=False)
+
+
+# --------------------------------------------------------------------------
 # Workspace factory — builds a minimal but schema-valid v1.5 project pack
 # under a tmp_path. Used by Phase 3 brand-onboarding tests. v1.8 Phase 1
 # bumped 1.4 → 1.5 alongside the project-config schema's sf-block addition.

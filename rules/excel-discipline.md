@@ -37,6 +37,7 @@ Excel formülü drift'in en hızlı kapısıdır: VLOOKUP/SUM/INDEX-MATCH formü
 - CI: `tests/excel/test_no_formulas.py` — tüm hücreleri tarayıp `=` prefix yokluğunu kontrol eder.
 - CI: `tests/excel/test_invariants.py` — §7 cross-sheet kuralları.
 - Pre-commit hook: `scripts/hooks/check_excel_writer.py` — `master-excel.xlsx` diff'i `transaction.py`'den gelmiyorsa reddeder.
+- SEO geçişi kesimi: `transaction.py`'nin her yazım girişi önce `scripts/hooks/kesim_guard.py` → `slug_engelli` sorar; `shared/kesim.json`'daki bir SEO markası (ya da okunamayan kesim.json) için `KesimError` fırlatır, dosyaya dokunmadan (kilit/yedek/_state öncesi). kesim.json yoksa davranış aynıdır.
 - Manuel review: PR review checklist "Excel write `transaction.py` üzerinden mi? Formül var mı?" maddesi.
 
 ## When to run `scripts/excel/bootstrap_excel.py`

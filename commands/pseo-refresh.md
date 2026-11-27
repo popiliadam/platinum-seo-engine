@@ -4,7 +4,7 @@ description: |
   Also use when: aktif proje için çok-kaynaklı bir bakım dizisi (GSC + SF + DFS + Scrapling append-only tazeleme → pillar/cluster + drift denetimi → adstark↔master task mutabakatı) baştan sona koşturulacak; aynı dizi birden çok projede tekrar kullanılacak (slug shared/active.json'dan çözülür).
   Do not use when: tek bir ingestion kaynağı yeter (`/pseo-gsc-pull`, `/pseo-sf-crawl`, `/pseo-dfs-pull`, `/pseo-scrape`); yalnız rapor (`/pseo-monthly`); yalnız drift (`/pseo-driftcheck`); yalnız master_task toplama (`/pseo-master-task-sync`); içerik üretimi/publish/indexing (bu komut SEO tarafında ANALİZ-ONLY).
 argument-hint: "[project-slug] [days_back] [--apply-tasks] [--dry-run]"
-allowed-tools: Bash(jq:*), Read
+allowed-tools: Bash(jq:*), Bash(python3:*), Read
 model: sonnet
 ---
 
@@ -22,6 +22,21 @@ model: sonnet
 !`set -- $ARGUMENTS; if [ -z "$PSEO_WORKSPACE_ROOT" ]; then echo "ERROR: PSEO_WORKSPACE_ROOT env var set edilmemiş"; else ARG_SLUG="$1"; case "$ARG_SLUG" in [a-z]*) case "$ARG_SLUG" in *[!a-z0-9-]*) ARG_SLUG="" ;; esac ;; *) ARG_SLUG="" ;; esac; PROJECT="${ARG_SLUG:-$(jq -r '.active_project // empty' "$PSEO_WORKSPACE_ROOT/shared/sessions/${CLAUDE_CODE_SESSION_ID:-__unbound__}.json" 2>/dev/null)}"; PROJECT="${PROJECT:-$(jq -r '.active_project // empty' "$PSEO_WORKSPACE_ROOT/shared/active.json" 2>/dev/null)}"; if [ -z "$PROJECT" ]; then echo "NO_ACTIVE_PROJECT — önce /pseo-active <slug>"; else echo "active=$PROJECT"; fi; fi`
 
 - `PROJECT` boşsa: `/pseo-active <slug>` öner, DUR (DURUR #3). Çözülen slug'ı **teyit et**.
+
+### 1a. Kesim kontrolü (SEO geçişi — başka hiçbir fazdan ÖNCE)
+
+Çözülen slug ile ilk iş şunu çalıştır:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/hooks/kesim_guard.py" kontrol --slug "<slug>" --komut pseo-refresh
+```
+
+- **çıkış 2 ise DUR**: proje kesimle sunucuya taşınmış bir SEO markasıdır (ya da
+  `shared/kesim.json` okunamadı); stderr'deki nedeni kullanıcıya aynen göster, hiçbir
+  faza geçme, master/AdsCRM'e yazma. Bu iş artık sunucu Asistanı'ndadır.
+- çıkış 0 → devam. `kesim.json` yoksa kontrol her zaman 0 döner.
+- Aynı kural kodda da zorlanır (`transaction.py` → `KesimError`, AdsCRM için
+  `kesim_gate.py` kancası); bu adım erken ve anlaşılır durmak içindir.
 - `$2` verilmişse `days_back`; yoksa skill default `90`.
 - `--apply-tasks` bayrağı varsa `apply_task_changes=true` (yalnız `/pseo-approve` consent'i varsa uygulanır); yoksa task fazı propose-only.
 - `--dry-run` bayrağı varsa `dry_run=true` — TÜM fazlar salt-okunur, hiçbir yazım yok (tam prova). "Önce incele" için ideal.

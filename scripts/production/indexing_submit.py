@@ -46,6 +46,12 @@ from pathlib import Path
 from typing import Callable, Mapping
 from urllib.parse import urljoin, urlparse
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:  # `python3 scripts/production/indexing_submit.py` de çalışsın
+    sys.path.insert(0, _REPO_ROOT)
+
+from scripts.hooks import kesim_guard  # noqa: E402
+
 DAILY_CAP_DEFAULT = 200
 NOTIFICATION_TYPES = ("URL_UPDATED", "URL_DELETED")
 PUBLISH_ENDPOINT = "https://indexing.googleapis.com/v3/urlNotifications:publish"
@@ -399,6 +405,12 @@ def main(argv: list[str]) -> int:
         code, payload = google_metadata(sa_path, args.url)
         print(json.dumps({"http": code, "metadata": payload}, ensure_ascii=False, indent=2))
         return 0 if code == 200 else 1
+    engelli, neden = kesim_guard.slug_engelli(args.slug)
+    if not engelli:
+        engelli, neden = kesim_guard.index_engelli(args.urls)
+    if engelli:  # Faz 8e: kesimdeki SEO markası — kuyruk dahil hiçbir şey gönderilmez
+        print(f"KESİM: index gönderimi durduruldu — {neden}", file=sys.stderr)
+        return 2
     project = _project_dir(args.slug)
     key = os.environ.get("INDEXNOW_KEY")
     result = submit(
