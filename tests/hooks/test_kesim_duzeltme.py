@@ -93,8 +93,9 @@ def test_y2_liste_modu_seo_gorevi_red(tmp_path, monkeypatch, op):
     _liste_modu(tmp_path, monkeypatch)
     engelli, neden = kg.crm_yazma_engelli(CRM + op, {"id": SEO_GOREV})
     assert engelli is True
-    # N4: update_recurring_template liste modunda kimliğe bakmadan hep red (kendi nedeni)
-    assert (SEO_GOREV in neden) if op != "update_recurring_template" else ("şablon" in neden)
+    # Fable N6: SEO kimliği her işlemde önce sınanır → neden kimliği adlandırır
+    # (update_recurring_template'in "hep red" kuralı test_n1_..._hep_red'de, reklam kimliğiyle).
+    assert SEO_GOREV in neden
 
 
 def test_y2_liste_modu_kimliksiz_istek_red(tmp_path, monkeypatch):

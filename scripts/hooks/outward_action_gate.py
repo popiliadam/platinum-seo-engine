@@ -1395,22 +1395,117 @@ def _module_file(segment: str, cwd: str | None) -> Path | None:
     return None
 
 
-def _index_script_texts(command: str, cwd: str | None) -> list[str]:
-    """Komutun çalıştırdığı dosyalardan bir index ucuna gidenlerin metni (en çok 1 MB)."""
-    texts: list[str] = []
+_BODY_VALUE_FLAGS = _BODY_FILE_FLAGS | frozenset({"--data-raw", "-F", "--form"})
+_FILE_BODY_FLAGS = frozenset({"-T", "--upload-file", "--post-file", "--body-file",
+                              "-K", "--config"})
+# Uç adresi değişkende olsa da gövdesi Indexing / IndexNow isteği olan istek. Yalnız HTTP
+# istemcisi argümanlarında ve yorumlayıcı -c/-e kodunda aranır; isteğin açık URL'leri
+# index-dışı bir hosta gidiyorsa işaret tek başına index saydırmaz (N1).
+_INDEX_BODY_MARKER_RE = re.compile(r"URL_UPDATED|URL_DELETED|\burlList\b")
+_HTTP_CLIENTS = frozenset({"curl", "wget", "http", "https", "xh"})
+_INLINE_FLAGS = frozenset({"-c", "-e"})
+_SELF_GUARDED_SCRIPTS = (  # kesimi kendisi (kuyruk dahil) sınayan eklenti betikleri
+    os.path.join("scripts", "production", "indexing_submit.py"),
+)
+
+
+def _is_self_guarded(path: Path) -> bool:
+    real = os.path.realpath(path)
+    return any(real == os.path.realpath(os.path.join(_PLUGIN_ROOT, rel))
+               for rel in _SELF_GUARDED_SCRIPTS)
+
+
+def _index_script_texts(command: str, cwd: str | None) -> list[tuple[Path, str]]:
+    """Komutun çalıştırdığı dosyalardan bir index ucuna gidenler (en çok 1 MB)."""
+    found: list[tuple[Path, str]] = []
     for path in _run_files(command, cwd):
         if path.stat().st_size > _SCRIPT_SCAN_MAX_BYTES:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         if _has_index_endpoint(text):
-            texts.append(text)
-    return texts
+            found.append((path, text))
+    return found
 
 
-def _index_texts(payload: dict, hits: list[Hit]) -> list[str] | None:
-    """Index işlemiyse URL aranacak metinler; index işlemi değilse None."""
+def _segment_tokens(segment: str) -> list[str]:
+    tokens = _unwrap_wrappers(_tokenize(segment))
+    while tokens and _ENV_ASSIGN_RE.match(tokens[0]):
+        tokens = tokens[1:]
+    return tokens
+
+
+def _inline_code(tokens: list[str]) -> str | None:
+    """``python3 -c KOD`` / ``bash -c KOD`` / ``node -e KOD`` → KOD."""
+    bare = tokens[0].rsplit("/", 1)[-1] if tokens else ""
+    if bare in _SHELLS:
+        flags = {"-c"}  # kabukta -e "hata olursa çık"tır, kod değil
+    elif _is_interpreter(bare):
+        flags = _INLINE_FLAGS
+    else:
+        return None
+    for i, tok in enumerate(tokens[1:], start=1):
+        if tok in flags:
+            return tokens[i + 1] if i + 1 < len(tokens) else ""
+    return None
+
+
+def _marker_says_index(text: str, urls: list[str]) -> bool:
+    """İşaret var ve istek URL'si yok (değişkende) ya da bir index ucu."""
+    if _INDEX_BODY_MARKER_RE.search(text) is None:
+        return False
+    public = [u for u in urls if not _is_loopback_host(_host(u))]
+    return not public or any(kesim_guard.index_ucu_mu(u) for u in public)
+
+
+def _marker_index(command: str) -> bool:
+    """İşaret yalnız HTTP istemcisi segmentinde (istek URL'si = istemci argümanı) ya da
+    satır içi kodda (URL'ler kod metninden) sayılır (N1)."""
+    for segment in _split_segments(command):
+        tokens = _segment_tokens(segment)
+        if tokens and tokens[0].rsplit("/", 1)[-1] in _HTTP_CLIENTS and \
+                _marker_says_index(segment, _request_urls(tokens)):
+            return True
+        code = _inline_code(tokens)
+        if code and _marker_says_index(code, kesim_guard.urller(code)):
+            return True
+    return False
+
+
+def _body_reason(tokens: list[str]) -> str | None:
+    for i, tok in enumerate(tokens):
+        if "$" in tok:
+            return f"değişkenli / komut ikameli URL ya da gövde ({tok[:60]})"
+        flag = tok.split("=", 1)[0]
+        value = tok.split("=", 1)[1] if "=" in tok and flag in _BODY_VALUE_FLAGS else (
+            tokens[i + 1] if tok in _BODY_VALUE_FLAGS and i + 1 < len(tokens) else None)
+        if flag in _FILE_BODY_FLAGS or tok.startswith("-d@") or (
+                value is not None and value.startswith("@")):
+            return f"gövde/ayar dosyadan ya da stdin'den okunuyor ({tok} {value or ''})".strip()
+    return None
+
+
+def _indirect_reason(command: str, scripts: list[tuple[Path, str]]) -> str | None:
+    """Index işleminde URL'ler komut metninden kesin okunamıyorsa nedeni (N2, yapısal):
+    satır içi kod, dolaylı gövde/ayar, değişken; index ucuna giden her betik (eklentinin
+    kendini sınayan indexing_submit.py'si hariç)."""
+    for segment in _split_segments(command):
+        tokens = _segment_tokens(segment)
+        if _inline_code(tokens) is not None:
+            return "satır içi kod (-c/-e) ile index isteği"
+        reason = _body_reason(tokens)
+        if reason:
+            return reason
+    for path, _text in scripts:
+        if not _is_self_guarded(path):
+            return f"index ucuna giden betik ({path.name}); kesimde yalnız açık URL'li doğrudan istek"
+    return None
+
+
+def _index_texts(payload: dict, hits: list[Hit]) -> tuple[list[str], str | None] | None:
+    """Index işlemiyse (URL aranacak metinler, dolaylılık nedeni); değilse None."""
     is_index = any(_is_index_hit(h) for h in hits)
     texts: list[str] = []
+    reason: str | None = None
     for name, ti in _tool_variants(payload.get("tool_name") or "", payload.get("tool_input")):
         if _is_mcp_submit_tool(name) and isinstance(ti, dict):
             texts.extend(v for v in ti.values() if isinstance(v, str))
@@ -1420,23 +1515,30 @@ def _index_texts(payload: dict, hits: list[Hit]) -> list[str] | None:
         scripts = _index_script_texts(command, payload.get("cwd"))
         bodies = [_request_bodies(_tokenize(seg), command)[0] for seg in _split_segments(command)]
         is_index = is_index or bool(scripts) or _has_index_endpoint(command) or \
-            any(_has_index_endpoint(b) for b in bodies)
-        texts.extend([command, *bodies, *scripts])
-    return texts if is_index else None
+            any(_has_index_endpoint(b) for b in bodies) or \
+            _marker_index(command)
+        reason = reason or _indirect_reason(command, scripts)
+        texts.extend([command, *bodies, *(t for _p, t in scripts)])
+    return (texts, reason) if is_index else None
 
 
 def _kesim_index_denial(payload: dict, hits: list[Hit]) -> list[str] | None:
-    """Kesimdeki bir markaya index işlemi → red mesajları; değilse None.
+    """Kesimdeki bir markaya / hariç olmayan alana index işlemi → red mesajları; değilse None.
 
+    Dolaylı gövde, değişkenli URL ya da URL'leri çalışma anında okuyan betik → red.
     kesim.json VARKEN beklenmeyen hata → red (kapalı başarısızlık)."""
     if not kesim_guard.kesim_aktif():
         return None
     try:
-        texts = _index_texts(payload, hits)
-        if texts is None:
+        found = _index_texts(payload, hits)
+        if found is None:
             return None
-        urls = [u for text in texts for u in _page_urls(text)]
-        engelli, neden = kesim_guard.index_engelli(urls)
+        texts, reason = found
+        engelli, neden = kesim_guard.index_engelli(
+            [u for text in texts for u in _page_urls(text)])
+        if not engelli and reason is not None:
+            engelli, neden = True, (f"kesim aktif: index işleminin sayfa URL'leri doğrulanamıyor — "
+                                    f"{reason}; URL'leri komutta açıkça ver")
     except Exception as exc:
         return [f"BLOCKED (kesim): index kontrolü yapılamadı ({exc!r}) — güvenli tarafta reddedildi"]
     return [f"BLOCKED (kesim): {neden}"] if engelli else None

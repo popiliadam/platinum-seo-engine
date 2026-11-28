@@ -48,7 +48,8 @@ IZINLI: tuple[bool, str] = (False, "")
 _TARIH_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _UUID_RE = re.compile(rf"^{_UUID}$", re.I)
-_CRM_SUNUCU_RE = re.compile(rf"(?:claude_ai_)?ads_?crm|{_UUID}", re.I)
+_ADS_SUNUCU_RE = re.compile(r"(?:claude_ai_)?ads_?crm", re.I)
+_UUID_SUNUCU_RE = re.compile(_UUID, re.I)
 _ARAC_RE = re.compile(r"^mcp__(.+?)__([a-z_]+)$")
 _URL_RE = re.compile(r"(?=(https?://[^\s'\"`)\\<>&|;]+))", re.I)
 OLUSTURMA_OPS = frozenset({"create_task", "create_from_template", "add_task",
@@ -59,6 +60,46 @@ GOREV_KIMLIKLI_OPS = frozenset({
     "move_task", "complete_task", "update_recurring_template",
 })
 MODLAR = ("red", "izin", "liste")
+# AdsCRM'de kesim aktifken açıkça izinli SALT OKUMA işlemleri; geri kalan her işlem
+# oluşturma / görev kimlikli / toplu olarak sınıflanır, değilse bilinmeyen yazma → red.
+SALT_OKUMA_ONEKLERI = ("list_", "get_", "search_")
+SALT_OKUMA_OPS = frozenset({
+    "whoami", "my_digest", "today_and_overdue", "team_stats", "time_status",
+    "my_time_summary", "customer_month_report", "health_check", "board_summary",
+})
+# Süleyman kararı (28 Kas): reklam ve hariç müşteri işleri kesimden etkilenmez.
+# SEO-DIŞI YAZMA izin listesi — kesim varken her modda geçer.
+SEO_DISI_YAZMA_OPS = frozenset({
+    "set_ad_budget", "record_ad_metrics", "record_meta_policy", "set_ad_alert_assignee",
+    "map_ad_account", "clock_in", "clock_out", "mark_notifications_read",
+    "set_notification_prefs",
+})
+SOHBET_OPS = frozenset({"post_chat_message"})  # yalnız board='ads' ile; SEO/boş pano → red
+# Müşteri düzeyi yazmalar: marka müşterisi ya da belirsiz → red; hariç/marka dışı açık ad → geçer.
+MUSTERI_DUZEYI_OPS = frozenset({"create_customer", "update_customer", "set_customer_active",
+                                "add_customer_note"})
+SEO_YAZMA_OPS = frozenset({"map_gsc_site"})  # kesim varken her zaman red
+# Bu oturumun MCP listesindeki AdsCRM araç adları (UUID önekli bağlayıcıyı tanımak için).
+BILINEN_ADSCRM_OPS = frozenset({
+    "add_check_note", "add_comment", "add_customer_note", "claim_task", "clock_in",
+    "clock_out", "create_customer", "create_from_template", "create_recurring_template",
+    "create_task", "customer_month_report", "edit_subtasks", "get_ad_summary", "get_customer",
+    "get_seo_summary", "get_task", "get_task_history", "list_ad_accounts", "list_ad_alerts",
+    "list_ad_changes", "list_attachments", "list_chat_messages", "list_customer_notes",
+    "list_customers", "list_gsc_sites", "list_notifications", "list_people",
+    "list_recurring_templates", "list_task_templates", "list_tasks", "log_time",
+    "map_ad_account", "map_gsc_site", "mark_notifications_read", "my_digest",
+    "my_time_summary", "post_chat_message", "record_ad_metrics", "record_meta_policy",
+    "set_ad_alert_assignee", "set_ad_budget", "set_customer_active", "set_notification_prefs",
+    "set_task_status", "start_timer", "stop_timer", "team_stats", "time_status",
+    "today_and_overdue", "toggle_subtask", "update_customer", "update_recurring_template",
+    "update_task", "whoami",
+})
+# UUID önekli / eklenti sunucusunda bilinmeyen bir işlemi AdsCRM'e ait sayan sözcükler
+# (Gmail create_draft, Drive trash_file, DataForSEO google_ads_* bunlara takılmaz).
+_ADSCRM_SOZCUKLERI = frozenset({"task", "tasks", "subtask", "subtasks", "customer",
+                                "customers", "recurring", "meeting", "timer", "clock",
+                                "comment", "comments", "attachment", "attachments"})
 
 
 class KesimOkunamadi(Exception):
@@ -286,11 +327,73 @@ def index_engelli(urls: Iterable[str]) -> tuple[bool, str]:
     return redler[0] if redler else IZINLI
 
 
-def _crm_sunucusu_mu(sunucu: str, ek_sunucular: Iterable[str]) -> bool:
-    if _CRM_SUNUCU_RE.fullmatch(sunucu):
+def _adscrm_islemi_mi(op: str) -> bool:
+    """UUID önekli / eklenti sunucusundaki işlem AdsCRM'e özgü mü."""
+    return (op in BILINEN_ADSCRM_OPS or op in OLUSTURMA_OPS or op in GOREV_KIMLIKLI_OPS
+            or op.startswith("bulk_") or bool(set(op.split("_")) & _ADSCRM_SOZCUKLERI))
+
+
+def _crm_sunucusu_mu(sunucu: str, op: str, ek_sunucular: Iterable[str]) -> bool:
+    """AdsCRM adlı sunucuda her işlem; UUID önekli ya da eklenti (.mcp.json) sunucusunda
+    yalnız AdsCRM'e özgü işlemler CRM sayılır (Gmail/Drive/DataForSEO dokunulmaz)."""
+    if _ADS_SUNUCU_RE.fullmatch(sunucu):
         return True
-    return any(sunucu == s or re.fullmatch(rf"plugin_.+?_{re.escape(s)}", sunucu)
-               for s in ek_sunucular)
+    aday = _UUID_SUNUCU_RE.fullmatch(sunucu) or any(
+        sunucu == s or re.fullmatch(rf"plugin_.+?_{re.escape(s)}", sunucu) for s in ek_sunucular)
+    return bool(aday) and _adscrm_islemi_mi(op)
+
+
+def _salt_okuma_mi(op: str) -> bool:
+    return op.startswith(SALT_OKUMA_ONEKLERI) or op in SALT_OKUMA_OPS
+
+
+def _musteri_duzeyi_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
+    """create/update_customer vb.: belirsiz (UUID, 'all', yok) ya da ad alanlarından biri
+    marka müşterisi → red (yeni ad dahil); add_customer_note + board='ads' marka için geçer."""
+    kimlik = next((girdi[k] for k in ("customer", "customer_name", "name", "id")
+                   if isinstance(girdi.get(k), str) and girdi[k].strip()), None)
+    if kimlik is None or _UUID_RE.match(kimlik.strip()) or ad_norm(kimlik) == "all":
+        return True, (f"kesim aktif: '{op}' müşterisi adla belirlenemedi (kimlik/boş) — "
+                      "müşteriyi tam adıyla ver; reddedildi")
+    if op == "add_customer_note" and _ads_panosu(girdi):
+        return IZINLI
+    for alan in ("customer", "customer_name", "name"):
+        marka = _marka_musterisi(kesim, girdi.get(alan))
+        if marka is not None:
+            return True, _red_metni(kesim, marka, f"'{girdi[alan]}' müşteri kaydı yazımı")
+    return IZINLI
+
+
+def _toplu_ogeler(girdi: Mapping) -> list[dict]:
+    """Liste alanlarındaki öğeler; dize öğe görev kimliği sayılır (ids=[...]).
+    Üst düzey alanlar (board vb.) öğeye uygulanır."""
+    ortak = {k: v for k, v in girdi.items() if not isinstance(v, (list, Mapping))}
+    ogeler: list[dict] = []
+    for deger in girdi.values():
+        if isinstance(deger, Mapping):
+            ogeler += _toplu_ogeler(deger)
+        for x in deger if isinstance(deger, list) else []:
+            if isinstance(x, Mapping):
+                ogeler.append({**ortak, **x})
+            elif isinstance(x, str) and x.strip():
+                ogeler.append({**ortak, "id": x})
+    return ogeler
+
+
+def _toplu_karar(kesim: Kesim, girdi: Mapping) -> tuple[bool, str]:
+    """bulk_*: her öğe ayrı sınanır; biri reddedilirse bütün işlem red."""
+    ogeler = _toplu_ogeler(girdi)
+    if not ogeler:
+        return True, "kesim aktif ve toplu işlemde sınanacak öğe yok — reddedildi"
+    for oge in ogeler:
+        karar = _seo_kimligi_karari(kesim, oge)
+        if not karar[0]:
+            karar = (_olusturma_karari(kesim, oge, True)
+                     if oge.get("customer") or oge.get("customer_name")
+                     else _gorev_kimlikli_karari(kesim, oge, "bulk"))
+        if karar[0]:
+            return True, f"toplu işlemin bir öğesi reddedildi — {karar[1]}"
+    return IZINLI
 
 
 def _marka_musterisi(kesim: Kesim, musteri) -> Marka | None:
@@ -336,19 +439,30 @@ def _olusturma_karari(kesim: Kesim, girdi: Mapping, crm: bool) -> tuple[bool, st
 _KIMLIK_ALANLARI = ("id", "task_id", "task")
 
 
+def _kimlikler(girdi: Mapping) -> list[str]:
+    return [girdi[k].strip().lower() for k in _KIMLIK_ALANLARI
+            if isinstance(girdi.get(k), str) and girdi[k].strip()]
+
+
+def _seo_kimligi_karari(kesim: Kesim, girdi: Mapping) -> tuple[bool, str]:
+    """liste modu: kimlik alanlarından HERHANGİ biri seo_gorev_kimlikleri'nde → red."""
+    seo = [k for k in _kimlikler(girdi) if k in kesim.seo_gorevleri]
+    if not seo:
+        return IZINLI
+    return True, (f"kesim {kesim.kesim_tarihi}: görev {seo[0]} kesim dökümündeki SEO "
+                  "görevlerinden (seo_gorev_kimlikleri); Mac tarafı yazamaz — iş sunucu "
+                  "Asistanı'nda")
+
+
 def _liste_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
     """liste modu: kimlik alanlarından HERHANGİ biri SEO listesinde → red."""
     if op == "update_recurring_template":
         return True, ("kesim aktif (liste modu): şablon kimlikleri görev listesinde yer almaz, "
                       "update_recurring_template her zaman reddedilir")
-    kimlikler = [girdi[k].strip().lower() for k in _KIMLIK_ALANLARI
-                 if isinstance(girdi.get(k), str) and girdi[k].strip()]
-    seo = [k for k in kimlikler if k in kesim.seo_gorevleri]
-    if seo:
-        return True, (f"kesim {kesim.kesim_tarihi}: görev {seo[0]} kesim dökümündeki SEO "
-                      "görevlerinden (seo_gorev_kimlikleri); Mac tarafı yazamaz — iş sunucu "
-                      "Asistanı'nda")
-    if kimlikler or op == "stop_timer":
+    karar = _seo_kimligi_karari(kesim, girdi)
+    if karar[0]:
+        return karar
+    if _kimlikler(girdi) or op == "stop_timer":
         return IZINLI
     musteri = girdi.get("customer")
     if isinstance(musteri, str) and musteri.strip() and not _UUID_RE.match(musteri.strip()) \
@@ -358,6 +472,8 @@ def _liste_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
 
 
 def _gorev_kimlikli_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
+    if op == "log_time" and not _kimlikler(girdi) and _ads_panosu(girdi):
+        return IZINLI  # reklam süresi (görevsiz, board='ads')
     hedef = _marka_musterisi(kesim, girdi.get("customer"))
     if hedef is not None:
         return True, _red_metni(kesim, hedef, "görevi bu müşteriye taşıma")
@@ -371,26 +487,52 @@ def _gorev_kimlikli_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool,
                   "yapılabilir veya iş sunucu Asistanı'ndan yürütülür.")
 
 
+def _crm_islem_karari(kesim: Kesim, girdi: Mapping, op: str, crm: bool) -> tuple[bool, str]:
+    if op in OLUSTURMA_OPS:
+        return _olusturma_karari(kesim, girdi, crm)
+    if op in GOREV_KIMLIKLI_OPS:
+        return _gorev_kimlikli_karari(kesim, girdi, op)
+    if op.startswith("bulk_"):
+        return _toplu_karar(kesim, girdi)
+    if op in SEO_DISI_YAZMA_OPS or (op in SOHBET_OPS and _ads_panosu(girdi)):
+        return IZINLI
+    if op in SOHBET_OPS:
+        return True, (f"kesim {kesim.kesim_tarihi}: '{op}' yalnız board='ads' ile yazılabilir "
+                      "(SEO panosu ya da pano belirtilmemiş) — reddedildi")
+    if op in SEO_YAZMA_OPS:
+        return True, (f"kesim {kesim.kesim_tarihi}: '{op}' bir SEO yazımıdır; kesimden sonra "
+                      "Mac tarafı yapamaz — iş sunucu Asistanı'nda")
+    if op in MUSTERI_DUZEYI_OPS:
+        return _musteri_duzeyi_karari(kesim, girdi, op)
+    return True, (f"kesim {kesim.kesim_tarihi}: bilinmeyen AdsCRM yazma işlemi '{op}' "
+                  "(salt okuma listesinde değil) — güvenli tarafta reddedildi; iş sunucu "
+                  "Asistanı'nda ya da kural kesim_guard.py'ye eklenir")
+
+
 def crm_yazma_engelli(tool_name: str, tool_input, *,
                       ek_sunucular: Iterable[str] = ()) -> tuple[bool, str]:
-    """Oluşturma işlemleri sunucu adından bağımsız (karar müşteriye bağlı); görev
-    kimlikli işlemler yalnız CRM sunucularında (AdsCRM adları/UUID + ek_sunucular)."""
+    """Oluşturma işlemleri sunucu adından bağımsız (karar müşteriye bağlı). CRM
+    sunucusunda KAPALI BAŞARISIZLIK: salt okuma izinli; oluşturma → müşteri, görev
+    kimlikli → mod, bulk_* → her öğe; bilinmeyen her yazma → red. UUID önekli her
+    sunucuda (liste modu) girdideki bir kimlik SEO listesindeyse işlem adından bağımsız red."""
     eslesme = _ARAC_RE.match(tool_name) if isinstance(tool_name, str) else None
     if eslesme is None:
         return IZINLI
     sunucu, op = eslesme.groups()
-    crm = _crm_sunucusu_mu(sunucu, tuple(ek_sunucular))
-    if op not in OLUSTURMA_OPS and not (crm and op in GOREV_KIMLIKLI_OPS):
+    girdi = tool_input if isinstance(tool_input, Mapping) else {}
+    crm = _crm_sunucusu_mu(sunucu, op, tuple(ek_sunucular))
+    uuid_kimlikli = bool(_UUID_SUNUCU_RE.fullmatch(sunucu)) and bool(_kimlikler(girdi))
+    if (not crm and op not in OLUSTURMA_OPS and not uuid_kimlikli) or (crm and _salt_okuma_mi(op)):
         return IZINLI
     kesim, hata = _durum()
     if hata is not None:
         return hata
     if kesim is None:
         return IZINLI
-    girdi = tool_input if isinstance(tool_input, Mapping) else {}
-    if op in OLUSTURMA_OPS:
-        return _olusturma_karari(kesim, girdi, crm)
-    return _gorev_kimlikli_karari(kesim, girdi, op)
+    karar = _seo_kimligi_karari(kesim, girdi) if (crm or uuid_kimlikli) else IZINLI
+    if karar[0] or (not crm and op not in OLUSTURMA_OPS):
+        return karar
+    return _crm_islem_karari(kesim, girdi, op, crm)
 
 
 # -------------------------------------------------------------------------- CLI

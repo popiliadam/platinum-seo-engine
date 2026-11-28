@@ -82,12 +82,13 @@ def test_index_betigi_dosya_icerigi_taranir(tmp_path, monkeypatch):
     assert code == 2 and any(MARKA_ALAN in m for m in msgs)
 
 
-def test_index_betigi_sh_haric_alanla_gecer(tmp_path, monkeypatch):
+def test_index_betigi_sh_haric_alanla_da_red(tmp_path, monkeypatch):
+    """N2 (yapısal): kesimde index ucuna giden her betik red — hariç sabitli olsa bile."""
     kesim_yaz(tmp_path, monkeypatch)
     betik = tmp_path / "gonder.sh"
     betik.write_text(f'curl -X POST {_API} -d \'{{"url":"https://{HARIC_ALAN}/"}}\'\n',
                      encoding="utf-8")
-    assert _degerlendir(_bash(f"bash {betik}")) == (0, [])
+    assert _degerlendir(_bash(f"bash {betik}"))[0] == 2
 
 
 def test_index_modulu_m_ile_cagrilinca_taranir(tmp_path, monkeypatch):
