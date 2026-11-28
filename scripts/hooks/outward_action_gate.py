@@ -1403,7 +1403,17 @@ _FILE_BODY_FLAGS = frozenset({"-T", "--upload-file", "--post-file", "--body-file
 # index-dışı bir hosta gidiyorsa işaret tek başına index saydırmaz (N1).
 _INDEX_BODY_MARKER_RE = re.compile(r"URL_UPDATED|URL_DELETED|\burlList\b")
 _HTTP_CLIENTS = frozenset({"curl", "wget", "http", "https", "xh"})
-_INLINE_FLAGS = frozenset({"-c", "-e"})
+# Kesimde index içeren bir komutta baştaki komut bunlardan biriyse (heredoc, boru, -c, -,
+# betik … biçimi fark etmez) red; tek istisna kendini sınayan indexing_submit modülü (#3).
+_RUNNER_TOKENS = frozenset({
+    "bash", "sh", "zsh", "dash", "ksh", "fish", "node", "nodejs", "ruby", "perl", "php",
+    "deno", "bun", "osascript", "pwsh", "powershell", "busybox", "tcsh", "csh", "lua",
+    "Rscript",
+})
+_RUNNER_NAME_RE = re.compile(r"(?:pypy|ipython)[0-9.]*")
+# Kod taşımayan, borunun sağında yalnız biçimlendirici olarak kullanılan modüller.
+_FORMATTER_MODULES = frozenset({"json.tool"})
+_SELF_GUARDED_MODULE = "scripts.production.indexing_submit"
 _SELF_GUARDED_SCRIPTS = (  # kesimi kendisi (kuyruk dahil) sınayan eklenti betikleri
     os.path.join("scripts", "production", "indexing_submit.py"),
 )
@@ -1434,21 +1444,6 @@ def _segment_tokens(segment: str) -> list[str]:
     return tokens
 
 
-def _inline_code(tokens: list[str]) -> str | None:
-    """``python3 -c KOD`` / ``bash -c KOD`` / ``node -e KOD`` → KOD."""
-    bare = tokens[0].rsplit("/", 1)[-1] if tokens else ""
-    if bare in _SHELLS:
-        flags = {"-c"}  # kabukta -e "hata olursa çık"tır, kod değil
-    elif _is_interpreter(bare):
-        flags = _INLINE_FLAGS
-    else:
-        return None
-    for i, tok in enumerate(tokens[1:], start=1):
-        if tok in flags:
-            return tokens[i + 1] if i + 1 < len(tokens) else ""
-    return None
-
-
 def _marker_says_index(text: str, urls: list[str]) -> bool:
     """İşaret var ve istek URL'si yok (değişkende) ya da bir index ucu."""
     if _INDEX_BODY_MARKER_RE.search(text) is None:
@@ -1458,17 +1453,70 @@ def _marker_says_index(text: str, urls: list[str]) -> bool:
 
 
 def _marker_index(command: str) -> bool:
-    """İşaret yalnız HTTP istemcisi segmentinde (istek URL'si = istemci argümanı) ya da
-    satır içi kodda (URL'ler kod metninden) sayılır (N1)."""
+    """İşaret yalnız HTTP istemcisi segmentinde sayılır; istek URL'si istemci argümanıdır
+    (N1). Kod içindeki işaret tek başına index saydırmaz — kodda index ucu gerekir."""
     for segment in _split_segments(command):
         tokens = _segment_tokens(segment)
         if tokens and tokens[0].rsplit("/", 1)[-1] in _HTTP_CLIENTS and \
                 _marker_says_index(segment, _request_urls(tokens)):
             return True
-        code = _inline_code(tokens)
-        if code and _marker_says_index(code, kesim_guard.urller(code)):
-            return True
     return False
+
+
+_CODE_FLAGS = frozenset({"-c", "-e", "--eval", "--command"})
+
+
+def _is_canonical_self_guarded(tokens: list[str], segment: str, piped_in: bool) -> bool:
+    """Yalnız KANONİK biçim: ``python* -m scripts.production.indexing_submit …`` — Python
+    yorumlayıcısı, tokens[1] == "-m", tokens[2] == modül; segmentte kod taşıyan bayrak,
+    heredoc ya da boru girdisi yok. Kabuk / Python dışı çalıştırıcı asla istisna olmaz."""
+    bare = tokens[0].rsplit("/", 1)[-1] if tokens else ""
+    if not (bare.startswith("python") and _is_interpreter(bare)):
+        return False
+    if len(tokens) < 3 or tokens[1] != "-m" or tokens[2] != _SELF_GUARDED_MODULE:
+        return False
+    code_flag = any(t in _CODE_FLAGS or (t.startswith("-c") and len(t) > 2) for t in tokens[3:])
+    return not (code_flag or "<<" in segment or piped_in)
+
+
+def _is_runner_name(token: str) -> bool:
+    bare = token.rsplit("/", 1)[-1]
+    return _is_interpreter(bare) or bare in _RUNNER_TOKENS or bool(_RUNNER_NAME_RE.fullmatch(bare))
+
+
+def _is_formatter(tokens: list[str], segment: str) -> bool:
+    """``python* -m json.tool [--seçenek…]`` — kod taşımayan biçimlendirici."""
+    bare = tokens[0].rsplit("/", 1)[-1] if tokens else ""
+    return (bare.startswith("python") and _is_interpreter(bare) and len(tokens) >= 3
+            and tokens[1] == "-m" and tokens[2] in _FORMATTER_MODULES
+            and all(t.startswith("--") for t in tokens[3:]) and "<<" not in segment)
+
+
+def _runs_interpreter(tokens: list[str], segment: str = "", piped_in: bool = False) -> bool:
+    """Segmentteki HERHANGİ bir belirteç (yol öneki atılmış ad) yorumlayıcı ya da kabuk mu
+    (`uv run python`, `( python3`, `ssh host python3`, `exec -a x bash` …). Tek istisnalar:
+    baştaki komutu kanonik ``python -m scripts.production.indexing_submit`` ya da kod
+    taşımayan ``python -m json.tool`` olan ve başka yorumlayıcı belirteci içermeyen segment."""
+    runners = [t for t in _tokenize(segment) if _is_runner_name(t)] if segment else (
+        [tokens[0]] if tokens and _is_runner_name(tokens[0]) else [])
+    if not runners:
+        return False
+    if len(runners) > 1 or not tokens or tokens[0] != runners[0]:
+        return True
+    return not (_is_canonical_self_guarded(tokens, segment, piped_in)
+                or _is_formatter(tokens, segment))
+
+
+def _segments_with_pipe(command: str) -> list[tuple[str, bool]]:
+    """(segment, önceki ayırıcı boru mu) — boru girdisi alan segmenti işaretlemek için."""
+    parts = re.split(r"(&&|\|\||;|\n|\|)", command)
+    out: list[tuple[str, bool]] = []
+    prev = ""
+    for i in range(0, len(parts), 2):
+        if parts[i].strip():
+            out.append((parts[i], prev == "|"))
+        prev = parts[i + 1] if i + 1 < len(parts) else ""
+    return out
 
 
 def _body_reason(tokens: list[str]) -> str | None:
@@ -1478,7 +1526,8 @@ def _body_reason(tokens: list[str]) -> str | None:
         flag = tok.split("=", 1)[0]
         value = tok.split("=", 1)[1] if "=" in tok and flag in _BODY_VALUE_FLAGS else (
             tokens[i + 1] if tok in _BODY_VALUE_FLAGS and i + 1 < len(tokens) else None)
-        if flag in _FILE_BODY_FLAGS or tok.startswith("-d@") or (
+        attached = len(tok) > 2 and tok[:2] in ("-K", "-T") and not tok.startswith("--")
+        if flag in _FILE_BODY_FLAGS or attached or tok.startswith("-d@") or (
                 value is not None and value.startswith("@")):
             return f"gövde/ayar dosyadan ya da stdin'den okunuyor ({tok} {value or ''})".strip()
     return None
@@ -1488,10 +1537,10 @@ def _indirect_reason(command: str, scripts: list[tuple[Path, str]]) -> str | Non
     """Index işleminde URL'ler komut metninden kesin okunamıyorsa nedeni (N2, yapısal):
     satır içi kod, dolaylı gövde/ayar, değişken; index ucuna giden her betik (eklentinin
     kendini sınayan indexing_submit.py'si hariç)."""
-    for segment in _split_segments(command):
+    for segment, piped_in in _segments_with_pipe(command):
         tokens = _segment_tokens(segment)
-        if _inline_code(tokens) is not None:
-            return "satır içi kod (-c/-e) ile index isteği"
+        if _runs_interpreter(tokens, segment, piped_in):
+            return f"index içeren komutta yorumlayıcı/kabuk ({tokens[0].rsplit('/', 1)[-1]})"
         reason = _body_reason(tokens)
         if reason:
             return reason

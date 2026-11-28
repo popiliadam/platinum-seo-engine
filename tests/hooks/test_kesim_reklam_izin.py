@@ -53,11 +53,18 @@ def test_musteri_duzeyi_marka_ya_da_belirsiz_red(tmp_path, monkeypatch, op, gird
 
 @pytest.mark.parametrize("op", ["create_customer", "update_customer", "set_customer_active",
                                 "add_customer_note"])
-@pytest.mark.parametrize("girdi", [{"customer": HARIC_CRM}, {"name": "Yeni Müşteri"},
+@pytest.mark.parametrize("girdi", [{"customer": HARIC_CRM},
                                    {"customer": "Başka Ltd", "note": "x"}])
 def test_musteri_duzeyi_haric_ya_da_marka_disi_gecer(tmp_path, monkeypatch, op, girdi):
     _mod(tmp_path, monkeypatch, "red")
     assert kg.crm_yazma_engelli(CRM + op, girdi) == (False, "")
+
+
+def test_musteri_duzeyi_name_yalniz_create_customerda_hedef(tmp_path, monkeypatch):
+    """Tur 5 #1: `name` yeni ad alanıdır; yalnız create_customer'da oluşturulan kaydın adı."""
+    _mod(tmp_path, monkeypatch, "red")
+    assert kg.crm_yazma_engelli(CRM + "create_customer", {"name": "Yeni Müşteri"}) == (False, "")
+    assert kg.crm_yazma_engelli(CRM + "update_customer", {"name": "Yeni Müşteri"})[0] is True
 
 
 def test_update_customer_uuid_kimlik_red(tmp_path, monkeypatch):

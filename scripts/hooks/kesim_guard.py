@@ -347,20 +347,29 @@ def _salt_okuma_mi(op: str) -> bool:
     return op.startswith(SALT_OKUMA_ONEKLERI) or op in SALT_OKUMA_OPS
 
 
+_MUSTERI_KIMLIK_ALANLARI = ("customer", "customer_name", "id")
+
+
 def _musteri_duzeyi_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
-    """create/update_customer vb.: belirsiz (UUID, 'all', yok) ya da ad alanlarından biri
-    marka müşterisi → red (yeni ad dahil); add_customer_note + board='ads' marka için geçer."""
-    kimlik = next((girdi[k] for k in ("customer", "customer_name", "name", "id")
-                   if isinstance(girdi.get(k), str) and girdi[k].strip()), None)
-    if kimlik is None or _UUID_RE.match(kimlik.strip()) or ad_norm(kimlik) == "all":
-        return True, (f"kesim aktif: '{op}' müşterisi adla belirlenemedi (kimlik/boş) — "
-                      "müşteriyi tam adıyla ver; reddedildi")
+    """create/update_customer vb. Hedef kimlik alanlarının (customer, customer_name, id)
+    HER BİRİ sınanır: UUID/'all' → red, marka → red, dolu alanlar birbirini tutmuyorsa →
+    red. `name` yeni ad alanıdır: hedef kimlik yerine geçmez (yalnız create_customer'da
+    oluşturulan kaydın adıdır), yalnız "yeni ad marka mı" diye sınanır.
+    add_customer_note + board='ads' marka için de geçer."""
+    degerler = [girdi[k].strip() for k in _MUSTERI_KIMLIK_ALANLARI
+                if isinstance(girdi.get(k), str) and girdi[k].strip()]
+    if op == "create_customer" and not degerler and isinstance(girdi.get("name"), str):
+        degerler = [girdi["name"].strip()] if girdi["name"].strip() else []
+    belirsiz = not degerler or any(_UUID_RE.match(d) or ad_norm(d) == "all" for d in degerler)
+    if belirsiz or len({ad_norm(d) for d in degerler}) > 1:
+        return True, (f"kesim aktif: '{op}' müşterisi adla, tutarlı biçimde belirlenemedi "
+                      "(kimlik/'all'/boş ya da alanlar çelişiyor) — reddedildi")
     if op == "add_customer_note" and _ads_panosu(girdi):
         return IZINLI
-    for alan in ("customer", "customer_name", "name"):
-        marka = _marka_musterisi(kesim, girdi.get(alan))
+    for deger in [*degerler, girdi.get("name")]:
+        marka = _marka_musterisi(kesim, deger)
         if marka is not None:
-            return True, _red_metni(kesim, marka, f"'{girdi[alan]}' müşteri kaydı yazımı")
+            return True, _red_metni(kesim, marka, f"'{deger}' müşteri kaydı yazımı")
     return IZINLI
 
 
@@ -386,14 +395,23 @@ def _toplu_karar(kesim: Kesim, girdi: Mapping) -> tuple[bool, str]:
     if not ogeler:
         return True, "kesim aktif ve toplu işlemde sınanacak öğe yok — reddedildi"
     for oge in ogeler:
-        karar = _seo_kimligi_karari(kesim, oge)
-        if not karar[0]:
-            karar = (_olusturma_karari(kesim, oge, True)
-                     if oge.get("customer") or oge.get("customer_name")
-                     else _gorev_kimlikli_karari(kesim, oge, "bulk"))
+        karar = _toplu_oge_karari(kesim, oge)
         if karar[0]:
             return True, f"toplu işlemin bir öğesi reddedildi — {karar[1]}"
     return IZINLI
+
+
+def _toplu_oge_karari(kesim: Kesim, oge: Mapping) -> tuple[bool, str]:
+    """Kimlikli öğe → SEO kimliği + görev kimlikli kural (+ müşterisi varsa müşteri kararı);
+    kimliksiz (oluşturan) öğe → oluşturma kuralı."""
+    musterili = bool(oge.get("customer") or oge.get("customer_name"))
+    if not _kimlikler(oge):
+        return _olusturma_karari(kesim, oge, True) if musterili else \
+            _gorev_kimlikli_karari(kesim, oge, "bulk")
+    for karar in (_seo_kimligi_karari(kesim, oge), _gorev_kimlikli_karari(kesim, oge, "bulk")):
+        if karar[0]:
+            return karar
+    return _olusturma_karari(kesim, oge, True) if musterili else IZINLI
 
 
 def _marka_musterisi(kesim: Kesim, musteri) -> Marka | None:
@@ -472,8 +490,8 @@ def _liste_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
 
 
 def _gorev_kimlikli_karari(kesim: Kesim, girdi: Mapping, op: str) -> tuple[bool, str]:
-    if op == "log_time" and not _kimlikler(girdi) and _ads_panosu(girdi):
-        return IZINLI  # reklam süresi (görevsiz, board='ads')
+    if op in ("log_time", "start_timer") and not _kimlikler(girdi) and _ads_panosu(girdi):
+        return IZINLI  # reklam süresi / zamanlayıcı (görevsiz, board='ads')
     hedef = _marka_musterisi(kesim, girdi.get("customer"))
     if hedef is not None:
         return True, _red_metni(kesim, hedef, "görevi bu müşteriye taşıma")
@@ -522,7 +540,7 @@ def crm_yazma_engelli(tool_name: str, tool_input, *,
     girdi = tool_input if isinstance(tool_input, Mapping) else {}
     crm = _crm_sunucusu_mu(sunucu, op, tuple(ek_sunucular))
     uuid_kimlikli = bool(_UUID_SUNUCU_RE.fullmatch(sunucu)) and bool(_kimlikler(girdi))
-    if (not crm and op not in OLUSTURMA_OPS and not uuid_kimlikli) or (crm and _salt_okuma_mi(op)):
+    if (not crm and op not in OLUSTURMA_OPS and not uuid_kimlikli) or _salt_okuma_mi(op):
         return IZINLI
     kesim, hata = _durum()
     if hata is not None:
