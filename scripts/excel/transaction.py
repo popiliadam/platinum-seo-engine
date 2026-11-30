@@ -376,7 +376,7 @@ def _state_dir(state_root: Path | None, workbook_path: Path, project_slug: str) 
             sd.mkdir(parents=True, exist_ok=True)
             return sd
         except (PermissionError, OSError) as exc:
-            # Hardening (v2.1 — bigcat-tr): an implausible/unwritable explicit
+            # Hardening (v2.1 — proje-c-tr): an implausible/unwritable explicit
             # state_root (observed: /Users/projects from a mis-resolved GSC
             # driver passing workspace_root as state_root) must NOT propagate
             # and mislocate the provenance/anomaly sidecar into the workspace

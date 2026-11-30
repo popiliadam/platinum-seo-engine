@@ -2,7 +2,7 @@
 
 V-10: Excel turns a typed date into a real datetime cell; update() re-validated
       the whole merged row with raw cell values, so editing ANY other column of
-      that row failed (live: dentnotion 1, rkturizm-tr 2, lastiksa-tr 1 cells).
+      that row failed (live: proje-d 1, proje-i-tr 2, proje-j-tr 1 cells).
 V-11: an empty where={} — or a where key that is not a column (always None) —
       matched every row, so one call could rewrite a whole sheet.
 V-12: only Excel's ~$ owner file was detected; LibreOffice writes .~lock.<name>#.

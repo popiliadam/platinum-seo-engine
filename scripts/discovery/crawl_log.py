@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """crawl_log.py — where does Googlebot spend its crawl? (O-14)
 
-Faceted e-commerce sites (lastiksa: 30K products) never measured crawl budget
+Faceted e-commerce sites (proje-j: 30K products) never measured crawl budget
 from server logs. Optional module: parse combined-format access log lines,
 keep Googlebot requests, and break them down by URL type — clean pages vs
 parameter / facet URLs, plus status codes — to show facet waste.

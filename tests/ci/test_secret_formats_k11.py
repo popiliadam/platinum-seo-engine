@@ -48,7 +48,7 @@ POSITIVE = {
 }
 
 NEGATIVE = [
-    "task-1791967081556-0",                        # adstark task ids
+    "task-1791967081556-0",                        # crm task ids
     "DATAFORSEO_PASSWORD=your-dataforseo-password",  # .env.example placeholder
     "DATAFORSEO_PASSWORD=${DFS_PASSWORD}",
     "Authorization: Bearer <token>",

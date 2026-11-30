@@ -558,16 +558,12 @@
         }
       ]
     },
-    "adstark": {
-      "display_name": "AdStark CRM / task board MCP",
+    "crm": {
+      "display_name": "CRM / task board MCP",
       "runtime": "stdio",
       "version_lock": "none",
       "auth_method": "none",
-      "auth_config": {
-        "env_vars": [
-          "ADSTARK_API_URL"
-        ]
-      },
+      "auth_config": {},
       "capabilities": [
         "read",
         "write",
@@ -577,172 +573,172 @@
       "docs_url": "",
       "tools": [
         {
-          "tool_name": "adstark__add_customer",
+          "tool_name": "crm__add_customer",
           "description": "Yeni müşteri ekle. avatarColor paletten otomatik atanır.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__add_meeting_note",
+          "tool_name": "crm__add_meeting_note",
           "description": "Müşteriye toplantı/görüşme notu ekle (type: meeting|call|email|other).",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__add_recurring_template",
+          "tool_name": "crm__add_recurring_template",
           "description": "Tekrarlayan görev ŞABLONU ekle (instance üretmez — web app açılışta üretir). customerName \"all\" tüm müşteriler demektir.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__add_task",
+          "tool_name": "crm__add_task",
           "description": "Bir müşteriye görev ekle. dueDate YYYY-MM-DD (boş bırakılırsa backlog). labels string listesi.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__backup_now",
+          "tool_name": "crm__backup_now",
           "description": "Tüm veri anahtarlarının anlık yedeğini local-backup/mcp-<ts>/ altına yazar.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__board_summary",
+          "tool_name": "crm__board_summary",
           "description": "Müşteri başına aktif/tamamlanan görev sayıları, bu haftanın (Pzt-Cum) günlük yükü ve toplamlar.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__bulk_add_tasks",
+          "tool_name": "crm__bulk_add_tasks",
           "description": "Bir müşteriye birden çok görevi tek atomik yazımla ekle. confirm yoksa önizleme döner; confirm:true ile önce yedek alınır.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__complete_task",
+          "tool_name": "crm__complete_task",
           "description": "Bir görevi tamamlandı olarak işaretle.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__delete_customer_tasks",
+          "tool_name": "crm__delete_customer_tasks",
           "description": "Bir müşterinin TÜM görevlerini sil. confirm yoksa önizleme (kaç görev); confirm:true ile önce yedek.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "DESTRUCTIVE — irreversibly deletes task data. NOT covered by outward_action_gate: its fs_delete class matches bash tokens only, so an MCP delete reaches the data with no consent check."
         },
         {
-          "tool_name": "adstark__delete_recurring_template",
+          "tool_name": "crm__delete_recurring_template",
           "description": "Bir tekrarlayan şablonu sil. confirm yoksa önizleme; confirm:true ile önce yedek.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "DESTRUCTIVE — irreversibly deletes task data. NOT covered by outward_action_gate: its fs_delete class matches bash tokens only, so an MCP delete reaches the data with no consent check."
         },
         {
-          "tool_name": "adstark__delete_task",
+          "tool_name": "crm__delete_task",
           "description": "Tek görevi sil. confirm yoksa önizleme; confirm:true ile önce yedek, sonra silme.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "DESTRUCTIVE — irreversibly deletes task data. NOT covered by outward_action_gate: its fs_delete class matches bash tokens only, so an MCP delete reaches the data with no consent check."
         },
         {
-          "tool_name": "adstark__delete_tasks",
+          "tool_name": "crm__delete_tasks",
           "description": "Birden çok görevi id listesiyle sil. confirm yoksa önizleme; confirm:true ile önce yedek.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "DESTRUCTIVE — irreversibly deletes task data. NOT covered by outward_action_gate: its fs_delete class matches bash tokens only, so an MCP delete reaches the data with no consent check."
         },
         {
-          "tool_name": "adstark__get_customer",
+          "tool_name": "crm__get_customer",
           "description": "Bir müşterinin tam detayını döndürür (id veya ad ile). credentials.password ve portalAccess.accessToken MASKELENİR.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__get_customer_credentials",
+          "tool_name": "crm__get_customer_credentials",
           "description": "Bir müşterinin GERÇEK (maskelenmemiş) erişim bilgilerini döndürür. Hassas — yalnızca açıkça istendiğinde kullan.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Returns UNMASKED customer credentials. Never route its output into a log, a report or a committed file."
         },
         {
-          "tool_name": "adstark__health_check",
-          "description": "ADSTARK API erişilebilir mi ve kayıt sayıları (müşteri, görev, tekrarlayan şablon).",
+          "tool_name": "crm__health_check",
+          "description": "CRM API erişilebilir mi ve kayıt sayıları (müşteri, görev, tekrarlayan şablon).",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__list_backups",
+          "tool_name": "crm__list_backups",
           "description": "MCP tarafından alınan yedekleri (mcp-*) listeler.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__list_customers",
+          "tool_name": "crm__list_customers",
           "description": "Tüm müşterilerin özetini döndürür (id, ad, hizmetler, iletişim). Şifreler maskelenir.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__list_recurring_templates",
+          "tool_name": "crm__list_recurring_templates",
           "description": "Tüm tekrarlayan görev şablonlarını listele.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__list_tasks",
+          "tool_name": "crm__list_tasks",
           "description": "Görevleri filtreyle listele: customerName/customerId, status(active|completed|all), dueFrom/dueTo (YYYY-MM-DD), search, priority.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__move_task",
+          "tool_name": "crm__move_task",
           "description": "Görevin vade gününü değiştir (YYYY-MM-DD) veya null ile backlog'a taşı.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__neglected_customers",
+          "tool_name": "crm__neglected_customers",
           "description": "Son aktivitesi eşik günden (varsayılan 14) eski olan veya hiç görevi olmayan müşteriler.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__reopen_task",
+          "tool_name": "crm__reopen_task",
           "description": "Tamamlanmış bir görevi yeniden aç.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__today_and_overdue",
+          "tool_name": "crm__today_and_overdue",
           "description": "Bugüne ve geçmişe ait (vadesi gelmiş/geçmiş), tamamlanmamış görevler.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__upcoming_deadlines",
+          "tool_name": "crm__upcoming_deadlines",
           "description": "Önümüzdeki N gün (varsayılan 7) içinde vadesi gelen, tamamlanmamış görevler.",
           "category": "other",
           "cost_credits_per_call": 0
         },
         {
-          "tool_name": "adstark__update_customer",
+          "tool_name": "crm__update_customer",
           "description": "Müşteri güncelle: contact, services, contractStartDate/EndDate, addNote (yeni not ekler). Immutable.",
           "category": "other",
           "cost_credits_per_call": 0,
           "notes": "Mutates CRM state."
         },
         {
-          "tool_name": "adstark__update_task",
+          "tool_name": "crm__update_task",
           "description": "Bir görevin alanlarını güncelle (title, description, priority, dueDate=YYYY-MM-DD). Immutable merge.",
           "category": "other",
           "cost_credits_per_call": 0,

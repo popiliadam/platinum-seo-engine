@@ -1022,7 +1022,7 @@
     "dfs_ranked_keywords": {
       "header_row": 3,
       "data_start_row": 4,
-      "description": "DataForSEO ranked_keywords projeksiyonu — vento'nun organik SERP'te sıralandığı keyword'ler (pozisyon+url+hacim). dfs-pull → dfs_project_transform yazar.",
+      "description": "DataForSEO ranked_keywords projeksiyonu — proje-k'nun organik SERP'te sıralandığı keyword'ler (pozisyon+url+hacim). dfs-pull → dfs_project_transform yazar.",
       "required_columns": [
         {
           "col": "A",
