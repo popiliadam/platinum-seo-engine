@@ -4,13 +4,13 @@ description: |
   Use when: kullanıcı "verileri freshle", "veri tazele", "GSC + SF + DFS
   yenile", "master excel yenile", "tüm veriyi güncelle", "pillar cluster
   yapısını kontrol et", "konu otoritesi denetimi", "yamyamlık kontrolü",
-  "aktif taskları revize et", "taskları günlere dağıt", "adstark taskları
+  "aktif taskları revize et", "taskları günlere dağıt", "crm taskları
   güncelle", "tam SEO audit", "refresh audit" der ya da /pseo-refresh çağırır.
   Also use when: aktif projenin master.xlsx'i mevcut; GSC / SF (tam 24
   rapor) / DFS (eksiksiz) / Scrapling MCP kaynaklarının tamamı bir arada
   tazelenip (append-only, transaction.py backup) ardından TAM discovery
   denetim suite'i (teknik + on-page + schema + robots + hreflang + facet +
-  topical otorite + cannibalization) çalıştırılıp adstark CRM ↔ master.xlsx
+  topical otorite + cannibalization) çalıştırılıp CRM ↔ master.xlsx
   aktif taskları MUTABAKATA getirilecek + günlere dengeli DAĞITILACAK
   (dual-write disiplini); aynı bakım dizisi birden çok projede kullanılacak.
   Do not use when: tek bir ingestion kaynağı yeter (gsc-pull, sf-import,
@@ -46,7 +46,7 @@ inputs:
     type: boolean
     required: false
     default: true
-    description: "adstark ↔ master task mutabakatı + günlere dağıtım (Faz 7)."
+    description: "crm ↔ master task mutabakatı + günlere dağıtım (Faz 7)."
   apply_task_changes:
     type: boolean
     required: false
@@ -56,7 +56,7 @@ inputs:
     type: integer
     required: false
     default: 4
-    description: "Faz 7 gün-dağıtımı kapasitesi. Mevcut adstark yükü (today_and_overdue + upcoming_deadlines) üstüne, günde bu sayıyı aşmayacak şekilde boş iş günlerine yayar."
+    description: "Faz 7 gün-dağıtımı kapasitesi. Mevcut crm yükü (today_and_overdue + upcoming_deadlines) üstüne, günde bu sayıyı aşmayacak şekilde boş iş günlerine yayar."
   dry_run:
     type: boolean
     required: false
@@ -69,7 +69,7 @@ inputs:
     description: "Bir kaynak son N saatte tazelendiyse SKIP + flag. 0 = kapalı (zorla tazele). NOT: audit_depth=full iken DFS/SF için önerilen 0 (tam güncel resim)."
 outputs:
   - "master.xlsx#gsc_performance / crawl_* / directives / structured_data / tech_seo / on_page_audit / schema / cluster_keywords / topical_map / cannibalization / content_decay / dfs_ranked_keywords / backlinks / master_task (delege append-only writer'lar)"
-  - "adstark task updates + gün-dağıtımı (apply_task_changes=true + consent + !dry_run; dual-write)"
+  - "crm task updates + gün-dağıtımı (apply_task_changes=true + consent + !dry_run; dual-write)"
   - "outputs/reports/{date}-refresh-audit.md (birleşik audit + task mutabakat + gün-planı)"
   - "_state/events.jsonl · _state/metrics/refresh-audit.jsonl · _state/coverage/{run_id}.json · _state/locks/refresh-audit-{slug}.lock"
 consumes:
@@ -111,21 +111,21 @@ mcp_tools:
     - "mcp__dataforseo__backlinks_bulk_spam_score"
     - "mcp__ScraplingServer__stealthy_fetch"
     - "mcp__ScraplingServer__bulk_stealthy_fetch"
-    - "mcp__adstark__list_customers"
-    - "mcp__adstark__get_customer"
-    - "mcp__adstark__list_tasks"
-    - "mcp__adstark__today_and_overdue"
-    - "mcp__adstark__upcoming_deadlines"
-    - "mcp__adstark__update_task"
-    - "mcp__adstark__move_task"
-    - "mcp__adstark__complete_task"
-    - "mcp__adstark__reopen_task"
-    - "mcp__adstark__add_task"
-    - "mcp__adstark__board_summary"
+    - "mcp__crm__list_customers"
+    - "mcp__crm__get_customer"
+    - "mcp__crm__list_tasks"
+    - "mcp__crm__today_and_overdue"
+    - "mcp__crm__upcoming_deadlines"
+    - "mcp__crm__update_task"
+    - "mcp__crm__move_task"
+    - "mcp__crm__complete_task"
+    - "mcp__crm__reopen_task"
+    - "mcp__crm__add_task"
+    - "mcp__crm__board_summary"
 budget:
   uses_paid_mcp: true
   estimated_credits: 0
-  notes: "DFS: AUDIT COMPLETENESS ÖNCELİKLİ — bütçe aşımında SKIP/truncate YAPMA; uyar + devam, oversized ise consent iste (asla eksik keyword evreni döndürme). Scrapling bütçe-farkında (top-20 cluster + top-5 rakip sınırlı). adstark ücretsiz."
+  notes: "DFS: AUDIT COMPLETENESS ÖNCELİKLİ — bütçe aşımında SKIP/truncate YAPMA; uyar + devam, oversized ise consent iste (asla eksik keyword evreni döndürme). Scrapling bütçe-farkında (top-20 cluster + top-5 rakip sınırlı). crm ücretsiz."
 autonomy:
   confidence: HIGH
   requires_approval: true
@@ -133,7 +133,7 @@ autonomy:
   notes: "SEO veri/denetim ANALİZ-ONLY. Master yazımları append-only + transaction.py. Faz 7 YAZIM içerir ama default propose-only + consent. dry_run=true iken hiç yazmaz."
 ---
 
-# refresh-audit — çok-kaynaklı tazeleme + TAM SEO audit + adstark↔master task mutabakat/dağıtım orkestratörü
+# refresh-audit — çok-kaynaklı tazeleme + TAM SEO audit + crm↔master task mutabakat/dağıtım orkestratörü
 
 Orkestratördür: yeni transform yazmaz, mevcut skill'leri sabit dizide koşturur ve
 tek birleşik rapor üretir. **Amaç: eksiksiz audit** — hiçbir faz/adım sessizce atlanmaz.
@@ -141,14 +141,14 @@ tek birleşik rapor üretir. **Amaç: eksiksiz audit** — hiçbir faz/adım ses
 ## Yürütme stratejisi (v1.6 — context ekonomisi + hız)
 - **Uzun kutbu önce başlat:** SF crawl en uzun adım → Faz 2 crawl'ı ERKEN tetikle; arka planda tararken Faz 1 GSC'yi yürüt.
 - **Disjoint-sheet paralel delege:** Ağır ingestion (SF/DFS/Scrapling) ve Faz 5 audit dalgalarını AYRI sheet'lere yazacak şekilde bölüp paralel subagent'lara ver — transaction.py workbook kilidi commit'leri güvenle SERİ yapar (kanıtlı: 6 paralel writer, 0 bozulma). **Aynı sheet'e iki writer YASAK** (disjoint sahiplik). Devasa MCP JSON'ları subagent context'inde kalır, orkestratör hafif.
-- **Büyük MCP çıktısı context'e ALINMAZ:** raw-inbox-first DOSYAYA → jq/python ile işle (GSC/DFS/adstark 100K-350K char döndürür). Subagent'a açıkça söyle.
+- **Büyük MCP çıktısı context'e ALINMAZ:** raw-inbox-first DOSYAYA → jq/python ile işle (GSC/DFS/crm 100K-350K char döndürür). Subagent'a açıkça söyle.
 - **Eşzamanlı okuma güvenilmez:** yazım sürerken sheet "boş" görünebilir → tek okumaya güvenip alarm verme; Faz 9 self-check fiili teyit eder.
 - **Paralel audit → cross-populate:** quick_wins ve opportunity paralel yazılırsa F-16 (quick_wins.url ⊆ opportunity) kırılır → Faz 5 sonrası bir cross-populate geçişi (quick_wins URL'lerini opportunity'ye yansıt).
 
 ## Değişmezler (8 kural)
 - **A — ham yazım YOK.** Tüm sheet yazımları alt skill'ler üzerinden `scripts/excel/transaction.py` (backup + lock + schema-validate + provenance = "backup + append-only").
 - **B — SEO tarafı ANALİZ-ONLY.** publish/index/retire/robots-deploy/git-push YOK; yalnız öneri.
-- **C — task mutabakatı önce-öner-sonra-uygula.** Default `apply_task_changes=false` → diff + DURUR; consent sonrası **dual-write** (adstark + master), **reschedule** (dedup by task-key, kopya YASAK). **v1.8: adstark panosu marker'sız 200+ task içerebilir → yeni bulguyu eklemeden ÖNCE composite-key (customer+url+issue/P) dedup ZORUNLU; ekleneni [mt:<id>] marker'la damgala + dönen adstark-id'yi master.work_log_ref'e GERİ yaz (çift-yönlü). Kanıt proje-j-tr: 16 bulgu → 5 yeni, 11 mevcut task'la örtüştü.** **v2.0 (A24 — proje-b): adstark `update_task` alanı TAM-REPLACE eder + `list_tasks` uzun description'ları TRUNCATE ederek döndürür + `get_task` tool YOK → mevcut bir task'a kanıt-append ederken truncated desc'i EZME (gizli kuyruk data-loss riski). Güvenli davranış: description tam & temiz bitiyorsa append+yaz (kanıt proje-b task-v2-26 temizdi → güncellendi); truncated/şüpheliyse (açık paren, yarım kelime) EZME → kanıtı master_task'ta sakla + raporda DÜRÜST flag'le (alternatif: yeni standalone note/task). Kanıt proje-b: task-v2-22 [BLOCKED] desc "...+GBP" kesik döndü → atlandı, ezilmedi. Çift-yönlü linkage NOTU: `transaction.py` approved-writer `run_id`'yi flock altında race-free AUTO-ALLOCATE eder (caller-injectable DEĞİL) → back-linkage subagent'ına int run_id geçirmeye ÇALIŞMA; standart yazım yolu zaten INTEGER run_id basar (A20b bu path'te otomatik karşılanır, F-13 PASS). Ayrıca master_task'ta ayrı adstark-link kolonu YOK (19-kolon kilitli şema) → adstark-id `work_log_ref`'e `adstark:<id>` olarak eklenir.**
+- **C — task mutabakatı önce-öner-sonra-uygula.** Default `apply_task_changes=false` → diff + DURUR; consent sonrası **dual-write** (crm + master), **reschedule** (dedup by task-key, kopya YASAK). **v1.8: crm panosu marker'sız 200+ task içerebilir → yeni bulguyu eklemeden ÖNCE composite-key (customer+url+issue/P) dedup ZORUNLU; ekleneni [mt:<id>] marker'la damgala + dönen crm-id'yi master.work_log_ref'e GERİ yaz (çift-yönlü). Kanıt proje-j-tr: 16 bulgu → 5 yeni, 11 mevcut task'la örtüştü.** **v2.0 (A24 — proje-b): crm `update_task` alanı TAM-REPLACE eder + `list_tasks` uzun description'ları TRUNCATE ederek döndürür + `get_task` tool YOK → mevcut bir task'a kanıt-append ederken truncated desc'i EZME (gizli kuyruk data-loss riski). Güvenli davranış: description tam & temiz bitiyorsa append+yaz (kanıt proje-b task-v2-26 temizdi → güncellendi); truncated/şüpheliyse (açık paren, yarım kelime) EZME → kanıtı master_task'ta sakla + raporda DÜRÜST flag'le (alternatif: yeni standalone note/task). Kanıt proje-b: task-v2-22 [BLOCKED] desc "...+GBP" kesik döndü → atlandı, ezilmedi. Çift-yönlü linkage NOTU: `transaction.py` approved-writer `run_id`'yi flock altında race-free AUTO-ALLOCATE eder (caller-injectable DEĞİL) → back-linkage subagent'ına int run_id geçirmeye ÇALIŞMA; standart yazım yolu zaten INTEGER run_id basar (A20b bu path'te otomatik karşılanır, F-13 PASS). Ayrıca master_task'ta ayrı crm-link kolonu YOK (19-kolon kilitli şema) → crm-id `work_log_ref`'e `crm:<id>` olarak eklenir.**
 - **D — dry_run mutlak.** true iken hiçbir faz yazmaz; her yazım "PLANNED".
 - **E — COMPLETENESS.** Eksik veri = yanlış audit. Bir kaynak/rapor eksikse sessizce geçme; **INCOMPLETE flag** + Faz 9 completeness gate'inde escalate. DFS bütçe için truncate YASAK.
 - **F — CANLI-MUTABAKAT ÖNCE — ÇİFT-YÖNLÜ (v1.6, v1.8 genişletme).** Tek-kaynak bir "0/eksik" sinyalini (schema=0, orphan=N, duplicate=0, H1=yok) rapora **HIGH** yazmadan önce diğer kaynakla ÇAPRAZ-DOĞRULA. Yanlış-negatif İKİ YÖNDE de olur: (a) SF undercount → schema=0 (kanıt: SF schema=0 iken canlı 28-29/29 @graph vardı); (b) **Scrapling/canlı tier0 (JS'siz get) JS-render'lı elemanı atlar → sahte "H1/schema yok"** (v1.8 kanıt proje-j-tr/Ticimax: Scrapling "26/27 H1 yok" dedi, SF h1_all 704/778 DOLU → JS-render FN; gerçek 74 eksik). **On-page element-mevcudiyeti için SF crawl (h1_all/structured_data) OTORİTEDİR; canlı fetch yalnız içerik/geçerlilik mutabakatı içindir.** İki kaynak uyuşmadan "kriz" deme.
@@ -163,8 +163,8 @@ tek birleşik rapor üretir. **Amaç: eksiksiz audit** — hiçbir faz/adım ses
 | 3 | Aktif proje çözülemedi | DUR — `/pseo-active <slug>` |
 | 4 | Alt skill schema-validate FAIL | O sheet rollback, raporla, devam |
 | 5 | SEO dışa-dönük aksiyon bekleniyor | DUR — kapsam-dışı |
-| 6 | Faz 7 adstark customer_id çözülemedi | Task fazı DUR + flag |
-| 7 | Faz 7 adstark↔master ÇELİŞKİ | Otomatik çözme; operatöre bırak (CONFLICT) |
+| 6 | Faz 7 crm customer_id çözülemedi | Task fazı DUR + flag |
+| 7 | Faz 7 crm↔master ÇELİŞKİ | Otomatik çözme; operatöre bırak (CONFLICT) |
 | 8 | `apply_task_changes=true` ama consent yok | Uygulama DUR — `/pseo-approve` |
 | 9 | Aynı proje başka CANLI run kilidi | DUR — resume/bekle (stale TTL sonrası devral) |
 | 10 | **Mandatory kaynak/rapor eksik** (SF <24 rapor [near/exact-dup istisnası: AMBER, flag+devam], DFS truncate, cannibalization koşmadı) | Audit INCOMPLETE — escalate, "tamamlandı" DEME |
@@ -175,7 +175,7 @@ tek birleşik rapor üretir. **Amaç: eksiksiz audit** — hiçbir faz/adım ses
 3. `project.config.json` + `master.xlsx` var mı? Yoksa DURUR #1.
 4. **Bütçe pre-flight:** tahmini DFS/Scrapling maliyet raporla (bilgi amaçlı — DFS'i durdurmaz).
 5. **Staleness:** `< staleness_hours` kaynak SKIP+flag (`audit_depth=full` iken DFS/SF için 0 önerilir).
-6. **Erişilebilirlik:** SF MCP açık mı (24-rapor için gerekli), GSC doğrulanmış mı, adstark açık mı.
+6. **Erişilebilirlik:** SF MCP açık mı (24-rapor için gerekli), GSC doğrulanmış mı, crm açık mı.
 6b. **CONFIG-DRIFT (v1.7):** `config.sf.mcp.enabled` ↔ canlı SF probe (`sf_list_crawls`) uyuşmazlığını tespit et — server yanıt veriyorsa ama config `false` ise config gerçeği yansıtmıyor → `enabled=true`'ya çek (yoksa orkestratör MCP-crawl yolunu yanlışlıkla atlar). Kanıt: bu koşuda vento `enabled=false` iken SF server açıktı ve 6277-URL crawl'ı yüklüydü.
 6c. **GSC PROPERTY-PERMISSION DRIFT (v1.9 — A17):** MCP-erişilebilir ≠ property-yetkili. `gsc_list_sites` ile `config.gsc.site_url`'ün `permissionLevel`'ını KONTROL ET — `siteUnverifiedUser` ise GSC pull **sessizce boş/hatasız** döner (sahte "0 tık"). Owner-doğrulanmış varyantı seç: aynı domain için hem `sc-domain:X` hem `https://X/` listelenebilir; owner olanı (genelde URL-prefix) `config.gsc.site_url`'e yaz. Kanıt proje-i-tr: `sc-domain:proje-i.com` siteUnverifiedUser, `https://proje-i.com/` siteOwner → config düzeltildi, GSC 291 satır geldi. TR projelerinde ayrıca `config.dataforseo.location_name` "Turkey" ise "Turkiye"ye çek (40501, Faz 3). **www/PROTOKOL VARYANTI (v2.1 — proje-c-tr):** config'in URL-prefix'i property listesinde HİÇ bulunmayabilir — owner property www/protokol bakımından FARKLI olabilir. `gsc_list_sites` çıktısında config `site_url`'ün TAM string'i yoksa, aynı domain'in owner-doğrulanmış varyantına (www↔non-www, http↔https farkı dahil) hizala. Kanıt proje-c-tr: config `https://proje-c-tr.example/` (non-www, listede YOK) → owner `https://www.proje-c-tr.example/` (www) → düzeltildi, GSC 224 satır.
 6d. **active.json UÇUCU — SESSION-BINDING OTORİTE (v1.9 — A18):** `shared/active.json` paralel bir session tarafından koşu ORTASINDA geri çevrilebilir (senin yazdığını ezer). Bu yüzden: (i) çözülen slug'ı `shared/sessions/<session-id>.json` binding'ine yaz (asıl otorite), (ii) HER subagent dispatch'inden ÖNCE active.json'ı hedefe RE-ASSERT et (tek sefer yetmez), (iii) subagent'lara explicit `{slug}`+path ver, active.json'a GÜVENMESİNLER. Kanıt proje-i-tr: active.json 2× `proje-j-tr`'ye döndü; explicit-kimlik guard'ı doğru projeye yazdırdı.
@@ -265,18 +265,18 @@ Faz 1-5 sheet'lerinden master_task SSoT topla (auto satır, D-only merge; manuel
 - **Hacim eşiği (v1.6):** cluster_keywords/pillar kaynağından keyword-başına-1-task ÜRETME (bloat: 972 kw → 1520 append). SEO-değer eşiği uygula (assigned_url'siz + monthly_volume≥500 veya top-N); düşürülen satırı sessizce atma — LOG'la (no silent truncate).
 - **Kapsam notu:** skill'in `SOURCE_DEFS`'i quick_wins/opportunity/robots_txt'i OKUMAYABİLİR (farklı writer'lar sahip). Faz 6 "tüm bulgular" beklentisini skill'in fiili kapsamıyla hizala; eksik kaynağı flag'le.
 
-## Faz 7 — adstark ↔ master task mutabakatı + **GÜNLERE DAĞITIM** (YAZIM — önce-öner-sonra-uygula)
+## Faz 7 — crm ↔ master task mutabakatı + **GÜNLERE DAĞITIM** (YAZIM — önce-öner-sonra-uygula)
 > Amaç: CRM board = master SSoT + dengeli iş takvimi. Disiplin: dual-write · reschedule · SEO-değer filtresi.
 1. **Müşteri çöz** (customer_id; yoksa DURUR #6).
-2. **İki taraf + mevcut yük oku:** adstark `list_tasks` + `today_and_overdue` + `upcoming_deadlines` (gün-doluluk) + master `master_task`/`tech_seo`.
-3. **Stabil task-key diff + DEDUP-FIRST:** birincil key = `master_task.id`, adstark `description`'a görünür marker `[mt:<id>]` olarak basılır (O(1) rematch); marker yoksa (İLK sync: pano marker'sız olabilir) fallback composite key = `(customer_id + hedef_url + issue_kategori/P-seviye)`. Eşleşme: master-only → `add_task` (marker ile); adstark-only → master satır/orphan flag; farklı → `update_task`/`move_task` (**reschedule**, marker korunur); bir tarafta done → diğerini kapat. **KAPATMA SEBEP-KAYDI (v2.1 — proje-c-tr):** `complete_task` NOT/sebep alanı YOK → bir task'ı sebeple (ör. çakışma-supersession) kapatırken önce `update_task` ile açıklamaya kapatma-notunu ekle (A24 tam-desc oku+append), SONRA `complete_task`; yoksa "neden kapandı" kaydı kaybolur. Kanıt proje-c-tr: v2-249 (restore) + v2-270 (improve) 301-consolidate kararıyla kapatıldı — önce supersession notu + `[mt:T-0067]` eklendi, sonra tamamlandı.
+2. **İki taraf + mevcut yük oku:** crm `list_tasks` + `today_and_overdue` + `upcoming_deadlines` (gün-doluluk) + master `master_task`/`tech_seo`.
+3. **Stabil task-key diff + DEDUP-FIRST:** birincil key = `master_task.id`, crm `description`'a görünür marker `[mt:<id>]` olarak basılır (O(1) rematch); marker yoksa (İLK sync: pano marker'sız olabilir) fallback composite key = `(customer_id + hedef_url + issue_kategori/P-seviye)`. Eşleşme: master-only → `add_task` (marker ile); crm-only → master satır/orphan flag; farklı → `update_task`/`move_task` (**reschedule**, marker korunur); bir tarafta done → diğerini kapat. **KAPATMA SEBEP-KAYDI (v2.1 — proje-c-tr):** `complete_task` NOT/sebep alanı YOK → bir task'ı sebeple (ör. çakışma-supersession) kapatırken önce `update_task` ile açıklamaya kapatma-notunu ekle (A24 tam-desc oku+append), SONRA `complete_task`; yoksa "neden kapandı" kaydı kaybolur. Kanıt proje-c-tr: v2-249 (restore) + v2-270 (improve) 301-consolidate kararıyla kapatıldı — önce supersession notu + `[mt:T-0067]` eklendi, sonra tamamlandı.
    - **DUP vs ÇAKIŞMA AYRIMI (v1.9 — A23):** yeni bulgu mevcut task'la (i) aynı URL+aynı issue → **DUP**, ekleme (kopya YASAK); (ii) aynı URL farklı issue → yeni task ama örtüşme-notlu; (iii) mevcut task'ın VARSAYIMINI taze veri ÇÜRÜTÜYORSA → **ÇAKIŞMA** (DURUR #7 değil, aksiyon): mevcut task'ı düzeltme-notuyla `update_task`'la güncelle. Kanıt proje-i-tr: mevcut v2-184 `/ramazan-umresi→/ramazan-umresi-2026` 301 yönünü varsayıyordu AMA taze SF canonical TERS (year'sız kanonik) → v2-184'e "T-0048 ile senkronize et, ters 301 kurma" flag'i eklendi. Örtüşme/çakışma kanıtını raporla ("T-XXXX ≈/⚠ task-v2-YYY").
    - **`update_task` ALAN-REPLACE (v1.9 — A23):** `update_task` verdiğin alanı REPLACE eder (append DEĞİL) → merge/çakışma güncellemesinde önce mevcut tam `description`'ı OKU, üstüne kanıt satırı ekle, TÜMÜNÜ yaz; yoksa mevcut açıklamayı truncate edersin. Kanıt proje-i-tr: v2-184/v2-234 tam açıklama korunarak `--- [REFRESH ...]` kanıtı eklendi.
 4. **SEO-değer filtresi:** gerçek etki (GSC pos/imp, CTR, dup/missing meta, P1 teknik) → taşı; lab-only PageSpeed / kozmetik heading / meta-pixel advisory → done öner.
-5. **Açıklama detay şablonu** (adstark `description`): `Ne · Neden(SEO) · Kanıt(GSC query+pos / SF issue ref) · Hedef URL · Öncelik(P1/P2) · Due`. Boş açıklamalar bununla dolar.
+5. **Açıklama detay şablonu** (crm `description`): `Ne · Neden(SEO) · Kanıt(GSC query+pos / SF issue ref) · Hedef URL · Öncelik(P1/P2) · Due`. Boş açıklamalar bununla dolar.
 6. **GÜN DAĞITIMI:** aktif taskları öncelik (P1 önce) + `tasks_per_day` kapasitesiyle **boş iş günlerine yay** — mevcut dolu günleri (adım 2 yükü) aşma, hafta sonu/atlanan günleri config'e göre atla; her task'a dengeli `due` ata. Yığılma YASAK.
 7. **Önce-öner-dur:** DIFF + gün-planı tablosu sun. `apply_task_changes=false` veya `dry_run` → DUR, `/pseo-approve` bekle.
-8. **Uygula (consent + !dry_run):** **sıralı dual-write** — önce master (SSoT, transaction, rollback-able), sonra adstark. adstark yazımı master commit sonrası patlarsa: `events.jsonl`'e `PENDING_CRM_SYNC` kaydı + o task'ı flag + retry (blind değil); ASLA sessiz uyumsuzluk bırakma (partial-failure telafisi). Her yazım → provenance. **ÇIKTI:** diff (add/update/close/conflict) + gün-dağıtım takvimi + açıklama-doldurulan + (varsa) PENDING_CRM_SYNC.
+8. **Uygula (consent + !dry_run):** **sıralı dual-write** — önce master (SSoT, transaction, rollback-able), sonra crm. crm yazımı master commit sonrası patlarsa: `events.jsonl`'e `PENDING_CRM_SYNC` kaydı + o task'ı flag + retry (blind değil); ASLA sessiz uyumsuzluk bırakma (partial-failure telafisi). Her yazım → provenance. **ÇIKTI:** diff (add/update/close/conflict) + gün-dağıtım takvimi + açıklama-doldurulan + (varsa) PENDING_CRM_SYNC.
 
 ## Faz 8 — Drift/tutarlılık (→ `drift-check`)
 `validate_invariants.py` (F-08 dahil) + `validate_schema.py`. **ÇIKTI:** geçen/başarısız invariant + kritik ihlaller.

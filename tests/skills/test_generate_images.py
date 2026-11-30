@@ -232,18 +232,18 @@ def test_plugin_agnostic_mcp_boundary_higgsfield_not_in_mcp_json():
     config; plugin agnostik korunur. Worker DOES NOT write Higgsfield
     server entry into `.mcp.json`. Beklenen 5 server intact (v1.8 Phase 2
     sf added per ADR-039 controlled F-16 break; pre-v1.8 baseline was 3;
-    adstark + xquik added for the refresh-audit task-reconciliation phase —
+    crm + xquik added for the refresh-audit task-reconciliation phase —
     a second controlled break, completed only once both servers were
     registered in mcp-tool-registry.json and F-24 went back to PASS; xquik
     removed 2026-09-17 by operator decision, unused by any skill):
-    `gsc`, `dataforseo`, `ScraplingServer`, `sf`, `adstark`."""
+    `gsc`, `dataforseo`, `ScraplingServer`, `sf`, `crm`."""
     mcp = json.loads(MCP_JSON_PATH.read_text(encoding="utf-8"))
     servers = list(mcp.get("mcpServers", {}).keys())
     assert "higgsfield" not in [s.lower() for s in servers], (
         f"Plugin agnostik violation (F-16): Higgsfield `.mcp.json`'da "
         f"bulunmamalı (Süleyman Seçenek D). Mevcut servers: {servers}"
     )
-    expected = {"gsc", "dataforseo", "ScraplingServer", "sf", "adstark"}
+    expected = {"gsc", "dataforseo", "ScraplingServer", "sf", "crm"}
     assert set(servers) == expected, (
         f"Beklenmeyen `.mcp.json` mcpServers (F-16 boundary drift): {servers}"
     )

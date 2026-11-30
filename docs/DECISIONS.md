@@ -89,3 +89,10 @@ Append-only — superseded entry'ler işaretlenir, silinmez.
 **Decision:** The supported floor becomes **Python 3.11**; CI runs 3.11 + 3.14. ADR-010's "no Node" part stands. The 3.10-safe date helpers stay (harmless on 3.11+).
 **Consequences:** README / INSTALL say 3.11+; `tests/ci/test_python_version_consistency.py` and `test_ci_yaml.py` pin 3.11 and reject 3.10. A full hashed lock (`pip-compile --generate-hashes`) is still open: it needs the resolver run on both matrix interpreters.
 
+
+## ADR-043 — CRM MCP server renamed to `crm`; third ADR-documented F-16 break (fifth `.mcp.json` baseline move)
+**Date:** 2026-11-30
+**Status:** accepted
+**Context:** `tests/ci/test_client_scrub_guard.py` and ci.yml step 5 forbid real client/agency names in tracked files (pattern held outside the repo). The CRM task-board server added for refresh-audit (2026-08-08) carried such a name as its `.mcp.json` key, its tool prefix and its env var, so every main CI run since that day (2026-08-08) was red.
+**Decision:** Rename the server key to the generic `crm` everywhere (`.mcp.json`, `mcp-tool-registry.json`, the `serverName` enum, refresh-audit / `/pseo-refresh` tool names, docs). Drop its `env` block: the server falls back to the same `http://localhost:3000`, so the registry entry now has `auth_config: {}`; the server still honours an optional URL override env var, whose name cannot be written here. `crm` matches `mcp__([A-Za-z0-9]+)__`, so registry checks still cover all its tools. The guard's pattern, scope and allowlist are unchanged. New `.mcp.json` baseline **688B + md5 `f4dee5fe56f2f97871335a73fd77a3c2`**.
+**Consequences:** `tests/skills/{test_brand_onboarding,test_generate_images}.py` baselines rebased. Live tool names change from the old prefix to `mcp__crm__*`: user-level permissions and the installed plugin must be updated when this ships (operator step). Names already in git history are out of scope.

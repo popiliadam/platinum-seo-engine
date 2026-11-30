@@ -55,15 +55,19 @@ MCP_JSON = REPO_ROOT / ".mcp.json"
 # Any drift from THIS hash means the skill — or unrelated plugin work — touched
 # the MCP boundary, which the F-16 invariant still forbids outside an
 # ADR-documented change.
-# Moved 634c8ed5b7cf3c852d9b41e1c0e1d3b5 -> 1dad329fe471a5de7336850943db2ccd when adstark and xquik were added
+# Moved 634c8ed5b7cf3c852d9b41e1c0e1d3b5 -> 1dad329fe471a5de7336850943db2ccd when the CRM server (now `crm`, ADR-043) and xquik were added
 # for refresh-audit. The tripwire held the change red until both servers were
 # registered and F-24 returned to PASS; moving it before that would have been
 # the drift it exists to catch.
 # Moved 1dad329fe471a5de7336850943db2ccd -> dae4375cb24c3df51a581d54478cf6cd (982B -> 753B)
 # on 2026-09-17 when xquik was removed by operator decision (no skill used it);
 # its mcp-tool-registry.json entry was removed in the same change.
-MCP_JSON_MD5_BASELINE = "dae4375cb24c3df51a581d54478cf6cd"
-MCP_JSON_BYTES_BASELINE = 753
+# Moved dae4375cb24c3df51a581d54478cf6cd -> f4dee5fe56f2f97871335a73fd77a3c2 (753B -> 688B) on 2026-11-30
+# (ADR-043): the CRM server key was renamed to the generic `crm` and its
+# redundant env block dropped (the server falls back to the same URL), so no
+# real name sits in the tracked .mcp.json (tests/ci/test_client_scrub_guard.py).
+MCP_JSON_MD5_BASELINE = "f4dee5fe56f2f97871335a73fd77a3c2"
+MCP_JSON_BYTES_BASELINE = 688
 
 
 def _parse_frontmatter(skill_path: Path) -> dict:

@@ -22,10 +22,9 @@
       "type": "http",
       "url": "http://127.0.0.1:11435/mcp"
     },
-    "adstark": {
+    "crm": {
       "command": "node",
-      "args": ["/Users/apple/Downloads/geminiboard/mcp-server/dist/index.js"],
-      "env": { "ADSTARK_API_URL": "http://localhost:3000" }
+      "args": ["/Users/apple/Downloads/geminiboard/mcp-server/dist/index.js"]
     }
   }
 }
