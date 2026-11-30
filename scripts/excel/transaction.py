@@ -54,6 +54,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.workbook import Workbook
 
+from scripts.hooks import kesim_guard
 from scripts.state import anomaly_recorder, events_writer
 from scripts.validation.validate_schema import build_validator
 
@@ -189,6 +190,24 @@ class WorkbookCorruptError(TransactionError):
 
 class WriterScopeError(TransactionError):
     """master_task write attempted with missing/disallowed writer identity."""
+
+
+class KesimError(TransactionError):
+    """SEO geçişi kesimi: bu proje sunucuya taşındı, Mac tarafı master'a yazamaz."""
+
+
+def _kesim_kontrol(project_slug: str, workbook_path: Path | str) -> None:
+    """Kesimdeki SEO markası (ya da okunamayan kesim.json) → KesimError.
+
+    Her genel yazım girişinin İLK adımıdır: şema/kilit/yedek/_state'ten önce, yani
+    reddedilen bir çağrı dosya sistemine hiç dokunmaz (Faz 8e). Hem verilen slug hem
+    çalışma kitabının proje klasörü sorulur; biri engelliyse red (yanlış slug'la
+    bir markanın master'ına yazılamaz).
+    """
+    for aday in (project_slug, Path(workbook_path).parent.name):
+        engelli, neden = kesim_guard.slug_engelli(aday)
+        if engelli:
+            raise KesimError(neden)
 
 
 # ---------------------------------------------------------------------------
@@ -357,7 +376,7 @@ def _state_dir(state_root: Path | None, workbook_path: Path, project_slug: str) 
             sd.mkdir(parents=True, exist_ok=True)
             return sd
         except (PermissionError, OSError) as exc:
-            # Hardening (v2.1 — bigcat-tr): an implausible/unwritable explicit
+            # Hardening (v2.1 — proje-c-tr): an implausible/unwritable explicit
             # state_root (observed: /Users/projects from a mis-resolved GSC
             # driver passing workspace_root as state_root) must NOT propagate
             # and mislocate the provenance/anomaly sidecar into the workspace
@@ -889,6 +908,7 @@ def merge(
     (V-10) so an Excel-typed foreign cell cannot fail the merge. An invalid result
     raises the usual schema errors, also before anything is saved.
     """
+    _kesim_kontrol(project_slug, workbook_path)
     workbook_path = Path(workbook_path)
     schema_p = Path(schema_path) if schema_path else _DEFAULT_SCHEMA_PATH
     schema = _load_schema(str(schema_p))
@@ -962,6 +982,7 @@ def update(
     (default False = fail-fast): True waits a bounded deadline for a concurrent
     holder instead of raising LockHeldError immediately.
     """
+    _kesim_kontrol(project_slug, workbook_path)
     workbook_path = Path(workbook_path)
     schema_p = Path(schema_path) if schema_path else _DEFAULT_SCHEMA_PATH
     schema = _load_schema(str(schema_p))
@@ -1119,6 +1140,7 @@ def _write_or_append(
 ) -> WriteResult:
     if mode not in ("append", "replace"):
         raise TransactionError(f"unsupported mode: {mode!r}")
+    _kesim_kontrol(project_slug, workbook_path)
 
     workbook_path = Path(workbook_path)
     schema_p = Path(schema_path) if schema_path else _DEFAULT_SCHEMA_PATH

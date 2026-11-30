@@ -105,6 +105,10 @@ RUNTIME_HOOK_SCRIPTS = {
     # Reading is allowed. Escape hatch PSEO_EXCEL_WRITER=transaction.py.
     # See scripts/hooks/README.md §1.
     "check_master_direct_write.py",
+    # Faz 8e SEO geçişi kesim kancası — wired into hooks/pre-tool-use.json as its
+    # own block (matcher "mcp__.*"). Denies (exit 2) AdsCRM task writes for a brand
+    # listed in shared/kesim.json. See scripts/hooks/README.md §1.
+    "kesim_gate.py",
 }
 
 # NOT wired into hooks/*.json — CI/pre-commit/manual guard helpers.
@@ -113,6 +117,9 @@ GUARD_HOOK_SCRIPTS = {
     "check_excel_writer.py",
     "check_naming.py",
     "validate_before_write.py",
+    # Faz 8e kesim kütüphanesi + CLI (not wired itself; imported by transaction.py,
+    # indexing_submit.py, outward_action_gate.py, kesim_gate.py). rules/excel-discipline.md.
+    "kesim_guard.py",
 }
 
 

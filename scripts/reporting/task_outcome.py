@@ -175,7 +175,7 @@ def measurement_row(req: Mapping[str, Any], payload: Mapping[str, Any] | None, *
 def fetch_windows(reqs: Sequence[Request]) -> list[dict]:
     """Distinct (start, end) windows to pull ONCE each with ``dimensions=["page"]``.
 
-    714 per-URL calls for rkturizm-tr collapse to one call per distinct window.
+    714 per-URL calls for proje-i-tr collapse to one call per distinct window.
     """
     seen = sorted({(r.start, r.end) for r in reqs})
     return [{"startDate": s, "endDate": e, "dimensions": "page", "rowLimit": GSC_ROW_LIMIT}

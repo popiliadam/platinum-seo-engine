@@ -46,6 +46,12 @@ from pathlib import Path
 from typing import Callable, Mapping
 from urllib.parse import urljoin, urlparse
 
+_REPO_ROOT = str(Path(__file__).resolve().parents[2])
+if _REPO_ROOT not in sys.path:  # `python3 scripts/production/indexing_submit.py` de çalışsın
+    sys.path.insert(0, _REPO_ROOT)
+
+from scripts.hooks import kesim_guard  # noqa: E402
+
 DAILY_CAP_DEFAULT = 200
 NOTIFICATION_TYPES = ("URL_UPDATED", "URL_DELETED")
 PUBLISH_ENDPOINT = "https://indexing.googleapis.com/v3/urlNotifications:publish"
@@ -166,6 +172,10 @@ def _atomic_write_json(path: Path, payload: dict) -> None:
         raise
 
 
+class KesimRed(Exception):
+    """SEO geçişi kesimi: koşudaki (argüman + kuyruk) bir URL index'e gönderilemez."""
+
+
 @dataclass
 class RunResult:
     report: dict
@@ -193,6 +203,9 @@ def submit(
         raise ValueError(f"notification must be one of {NOTIFICATION_TYPES}")
     day = now.strftime("%Y-%m-%d")
     queued_before = read_queue(project_dir) if notification == "URL_UPDATED" else []
+    engelli, neden = kesim_guard.index_engelli(queued_before + list(urls))
+    if engelli:  # Faz 8e: kuyruk dahil bütün koşu reddedilir; kuyruğa/rapora dokunulmaz
+        raise KesimRed(neden)
     send, overflow = plan_batch(queued_before + list(urls),
                                 used_today=used_today(project_dir, day), cap=cap)
     results: list[dict] = []
@@ -378,7 +391,7 @@ def _load_sitemap(url: str) -> dict | None:
         return None
 
 
-def main(argv: list[str]) -> int:
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="indexing_submit.py")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("submit")
@@ -392,22 +405,36 @@ def main(argv: list[str]) -> int:
     st = sub.add_parser("status")
     st.add_argument("slug")
     st.add_argument("url")
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv: list[str]) -> int:
+    args = _parser().parse_args(argv)
     sa_path = os.environ.get("GOOGLE_INDEXING_SA", SA_PATH_DEFAULT)
     if args.cmd == "status":
         _project_dir(args.slug)
         code, payload = google_metadata(sa_path, args.url)
         print(json.dumps({"http": code, "metadata": payload}, ensure_ascii=False, indent=2))
         return 0 if code == 200 else 1
+    engelli, neden = kesim_guard.slug_engelli(args.slug)
+    if not engelli:
+        engelli, neden = kesim_guard.index_engelli(args.urls)
+    if engelli:  # Faz 8e: kesimdeki SEO markası — kuyruk dahil hiçbir şey gönderilmez
+        print(f"KESİM: index gönderimi durduruldu — {neden}", file=sys.stderr)
+        return 2
     project = _project_dir(args.slug)
     key = os.environ.get("INDEXNOW_KEY")
-    result = submit(
-        args.urls, project_dir=project, now=datetime.now(timezone.utc), fetch=http_fetch,
-        publish=None if args.dry_run else google_publisher(sa_path),
-        indexnow=indexnow_pinger(key) if key else None, notification=args.type,
-        expect=args.expect, cap=args.cap, deletion_allowed=_deletion_consent(args.slug),
-        dry_run=args.dry_run,
-        sitemap=_load_sitemap(args.sitemap) if args.sitemap else None)
+    try:
+        result = submit(
+            args.urls, project_dir=project, now=datetime.now(timezone.utc), fetch=http_fetch,
+            publish=None if args.dry_run else google_publisher(sa_path),
+            indexnow=indexnow_pinger(key) if key else None, notification=args.type,
+            expect=args.expect, cap=args.cap, deletion_allowed=_deletion_consent(args.slug),
+            dry_run=args.dry_run,
+            sitemap=_load_sitemap(args.sitemap) if args.sitemap else None)
+    except KesimRed as exc:
+        print(f"KESİM: index gönderimi durduruldu (kuyruk dahil) — {exc}", file=sys.stderr)
+        return 2
     for row in result.report["results"]:
         state = row.get("skipped") or f"HTTP {row['google_http']}"
         print(f"  {row['url']}  →  {state}")
