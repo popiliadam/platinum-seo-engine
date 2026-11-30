@@ -15,11 +15,11 @@ inbox/staging. This module projects the two highest-value ones into master.xlsx.
 
 Usage:
   python3 -m scripts.ingestion.dfs_project_transform \\
-      --project vento \\
+      --project proje-k \\
       --workspace /path/to/platinum-seo-workspace \\
-      --ranked  inbox/dfs/2026-07-24-ranked_keywords-vento.json \\
-      --refdomains inbox/dfs/2026-07-24-backlinks_bulk_referring_domains-vento.json \\
-      --spam    inbox/dfs/2026-07-24-backlinks_bulk_spam_score-vento.json \\
+      --ranked  inbox/dfs/2026-07-24-ranked_keywords-proje-k.json \\
+      --refdomains inbox/dfs/2026-07-24-backlinks_bulk_referring_domains-proje-k.json \\
+      --spam    inbox/dfs/2026-07-24-backlinks_bulk_spam_score-proje-k.json \\
       --date 2026-07-24
 """
 from __future__ import annotations

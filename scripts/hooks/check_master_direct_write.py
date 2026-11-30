@@ -4,7 +4,7 @@
 Per rules/excel-discipline.md (§8.5) a project's ``master.xlsx`` MUST be written through
 ``scripts/excel/transaction.py`` (flock sentinel + load-inside-lock + atomic replace +
 backup). Agent sessions nevertheless wrote it with ad-hoc openpyxl snippets (measured:
-``projects/miningaa-com/_state/staging/textile_research/fix_f05.py``). Such a write takes
+``projects/proje-g-com/_state/staging/textile_research/fix_f05.py``). Such a write takes
 no lock, so a parallel transaction writer's sheet is silently reverted from a stale
 in-memory workbook.
 

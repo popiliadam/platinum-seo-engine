@@ -33,7 +33,7 @@ from scripts.hooks import check_events_writer as guard
 _REPO = Path(__file__).resolve().parents[2]
 _GUARD = _REPO / "scripts" / "hooks" / "check_events_writer.py"
 
-LEDGER = "/ws/projects/vento/_state/events.jsonl"
+LEDGER = "/ws/projects/proje-k/_state/events.jsonl"
 
 
 def _bash(command: str) -> dict:
@@ -108,20 +108,20 @@ def test_copying_the_ledger_AWAY_is_allowed():
 
 def test_the_sanctioned_migration_is_allowed():
     cmd = ("python3 scripts/state/migrate_legacy_events.py "
-           "--workspace /ws --project vento")
+           "--workspace /ws --project proje-k")
     assert guard.classify(*_bash(cmd).values()) is None
 
 
 def test_the_sanctioned_writer_is_allowed():
     cmd = ("python3 -c \"from scripts.state import events_writer; "
-           "events_writer.append_work(project_id='vento', event_type='tech_fix', "
+           "events_writer.append_work(project_id='proje-k', event_type='tech_fix', "
            "task_id='T-01621')\"")
     assert guard.classify(*_bash(cmd).values()) is None
 
 
 @pytest.mark.parametrize("path", [
-    "/ws/projects/vento/_state/events.jsonl.legacy",
-    "/ws/projects/vento/_state/events.jsonl.bak",
+    "/ws/projects/proje-k/_state/events.jsonl.legacy",
+    "/ws/projects/proje-k/_state/events.jsonl.bak",
 ])
 def test_the_archives_are_not_the_live_ledger(path):
     """.legacy and .bak are the migration's own outputs, not the strict ledger."""
@@ -135,7 +135,7 @@ def test_a_jsonl_outside_state_is_not_the_ledger():
 
 
 def test_an_unrelated_file_is_allowed():
-    assert guard.classify("Write", {"file_path": "/ws/projects/vento/master.xlsx"}) is None
+    assert guard.classify("Write", {"file_path": "/ws/projects/proje-k/master.xlsx"}) is None
 
 
 def test_a_non_writing_tool_is_allowed():

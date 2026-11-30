@@ -324,7 +324,7 @@ Analysis ran automatically at crawl-end (a GUI setting) → empty dup/orphan rep
 a **GENUINE ZERO**, not present-but-unanalyzed → report as "genuine 0", do NOT AMBER.
 Only `<100`/absent means analysis did not run → then AMBER + operator re-export.
 Distinguish three states: toggle-off (no report) ≠ analysis-not-run (report present,
-empty) ≠ genuine-0 (analysis ran, empty). Evidence rkturizm-tr: `postCrawlAnalysisProgress=100`,
+empty) ≠ genuine-0 (analysis ran, empty). Evidence proje-i-tr: `postCrawlAnalysisProgress=100`,
 both bulk + seo-element paths returned 0 clusters → genuine zero, no re-export needed.
 
 **CRAWL CONFIG — USER-AGENT + RENDERING (v1.9 — A19):** before the crawl, ensure SF

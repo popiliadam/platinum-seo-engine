@@ -202,7 +202,7 @@ Computes `estimated_credits = len(keywords) * (1.0 + 0.5)` (overview +
 volume) and runs `scripts.budget.check_budget` against the project's
 24h running total. DURUR #5 if exceeded — never silently downgrade.
 
-> **PARTIAL CREDIT ACCOUNTING (v2.1 — bigcat-tr).** The budget estimate/check
+> **PARTIAL CREDIT ACCOUNTING (v2.1 — proje-c-tr).** The budget estimate/check
 > covers **only** `keyword_overview` (1.0) + `search_volume` (0.5) — the two
 > endpoints with a `credits_per_call` rate in `mcp-tool-registry.json`. When
 > a full-audit caller also pulls `bulk_keyword_difficulty`, `ranked_keywords`,
@@ -211,7 +211,7 @@ volume) and runs `scripts.budget.check_budget` against the project's
 > So `check_budget`'s number is a FLOOR, not total spend — real DFS API usage
 > exceeds it. Do NOT report the tracked figure as "total credits"; report it
 > as "tracked (overview+volume only); other endpoints uncosted in registry".
-> Evidence bigcat-tr: 166.5 tracked, but 5 further endpoints (difficulty,
+> Evidence proje-c-tr: 166.5 tracked, but 5 further endpoints (difficulty,
 > ranked_keywords ×619 rows, relevant_pages, 2× backlinks) billed real API
 > quota at 0.0 recorded. Engine follow-up: add `cost_credits_per_call` for
 > those endpoints in `mcp-tool-registry.json` so estimates reflect reality.
@@ -277,12 +277,12 @@ volume_inbox = (
 volume_inbox.write_text(json.dumps(raw_volume, ensure_ascii=False, indent=2))
 ```
 
-> **SILENT 10-ITEM CAP (v2.1 — bigcat-tr).** `keywords_data_google_ads_search_volume`
+> **SILENT 10-ITEM CAP (v2.1 — proje-c-tr).** `keywords_data_google_ads_search_volume`
 > silently caps its response at **10 items regardless of requested batch size**
 > — no truncation warning (distinct from the TR-forwarding bug). If you pass
 > 111 keywords you get 10 back and lose the other 101 SILENTLY → completeness
 > violation. FIX: sub-batch the keyword list into chunks of ≤10 and merge the
-> results; assert `len(returned) == len(chunk)` per call. Evidence bigcat-tr:
+> results; assert `len(returned) == len(chunk)` per call. Evidence proje-c-tr:
 > 111 keywords needed 12 sub-batches for full coverage.
 
 Pure compute via `scripts/ingestion/dfs_pull.py` (staging-only output).
