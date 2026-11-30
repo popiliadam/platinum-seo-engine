@@ -32,7 +32,7 @@ from scripts.hooks import check_master_direct_write as guard
 _REPO = Path(__file__).resolve().parents[2]
 _GUARD = _REPO / "scripts" / "hooks" / "check_master_direct_write.py"
 
-MASTER = "/ws/projects/vento/master.xlsx"
+MASTER = "/ws/projects/proje-k/master.xlsx"
 
 
 def _bash(command: str, cwd: str | None = None) -> dict:
@@ -126,7 +126,7 @@ def test_saving_an_unrelated_workbook_is_allowed():
 
 
 def test_transaction_module_invocation_is_allowed():
-    cmd = f"python3 -m scripts.excel.transaction append {MASTER} topical_map rows.json vento"
+    cmd = f"python3 -m scripts.excel.transaction append {MASTER} topical_map rows.json proje-k"
     assert not _deny(_bash(cmd))
 
 
@@ -191,7 +191,7 @@ def test_master_path_built_with_os_path_join_then_saved_is_denied():
         "python3 - <<'EOF'\n"
         "import os\n"
         "from openpyxl import load_workbook\n"
-        "path = os.path.join(ws, 'projects', 'vento', 'master.xlsx')\n"
+        "path = os.path.join(ws, 'projects', 'proje-k', 'master.xlsx')\n"
         "wb = load_workbook(path)\n"
         "wb.save(path)\n"
         "EOF"
