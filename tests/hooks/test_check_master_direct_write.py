@@ -5,7 +5,7 @@ TDD lock for scripts/hooks/check_master_direct_write.py.
 Why it exists: ``scripts/excel/transaction.py`` is the only safe writer of a project's
 ``master.xlsx`` (flock sentinel + load-inside-lock + atomic replace + backup). Agent
 sessions nevertheless write it with ad-hoc openpyxl snippets (measured example:
-``projects/miningaa-com/_state/staging/textile_research/fix_f05.py``). Such a write takes
+``projects/proje-g-com/_state/staging/textile_research/fix_f05.py``). Such a write takes
 no lock, so a parallel ``transaction`` writer's sheet is silently reverted from a stale
 in-memory workbook. ``check_excel_writer.py`` cannot see it: it runs at commit time and
 master.xlsx is gitignored operator data.
