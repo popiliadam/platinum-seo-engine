@@ -68,10 +68,11 @@ def _p6(S: Path) -> list[tuple]:
         (S / ad).write_text("x\n", encoding="utf-8")
     return [
         (f"python3 -m {MOD} submit ornek-haric {HU}", G),
-        (f"/usr/bin/python3 -m {MOD} submit ornek-haric {HU}", G),
-        (f"/opt/homebrew/bin/python3.11 -m {MOD} submit ornek-haric {HU}", G),
-        (f"PYTHONPATH=. python3 -m {MOD} submit ornek-haric {HU}", G),
-        (f"env FOO=1 python3 -m {MOD} submit ornek-haric {HU}", G),
+        # K-8e-10 izin listesi: yalnız yalın `python3`, ortam ataması / PYTHONPATH yok → red
+        (f"/usr/bin/python3 -m {MOD} submit ornek-haric {HU}", R),
+        (f"/opt/homebrew/bin/python3.11 -m {MOD} submit ornek-haric {HU}", R),
+        (f"PYTHONPATH=. python3 -m {MOD} submit ornek-haric {HU}", R),
+        (f"env FOO=1 python3 -m {MOD} submit ornek-haric {HU}", R),
         (f"python3 -m {MOD} submit ornek-haric {MU}", R),
         (f"python3 -m {MOD} submit marka-a-tr {MU}", R),
         (f"python3 -m {MOD} submit ornek-haric {HU} -c \"import x\"", R),
@@ -93,8 +94,9 @@ def _p6(S: Path) -> list[tuple]:
         (f"curl -X POST {A} -d '{{\"url\":\"{HU}\"}}'", G),
         (f"curl -sS -X POST {A} -H 'Content-Type: application/json' "
          f"-d '{{\"url\":\"{HU}\",\"type\":\"URL_UPDATED\"}}'", G),
-        (f"curl -X POST {A} -d '{{\"url\":\"{HU}\"}}' | jq .", G),
-        (f"timeout 30 curl -X POST {A} -d '{{\"url\":\"{HU}\"}}'", G),
+        # K-8e-10: başka segment (boru) ya da baştaki komut curl değil → red (tutucu)
+        (f"curl -X POST {A} -d '{{\"url\":\"{HU}\"}}' | jq .", R),
+        (f"timeout 30 curl -X POST {A} -d '{{\"url\":\"{HU}\"}}'", R),
         (GC + "'fix: urlList ve URL_UPDATED'", G),
         ('python -c "print(1)"', G), ('bash -c "ls"', G), ("sh -c 'echo URL_UPDATED'", G),
         ("python3 -m pytest tests -k indexing -q", G), ("python3 scripts/ci/drift_gate.py", G),
@@ -121,10 +123,11 @@ def test_p6_kesim_yokken_hic_red_yok(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ DÜŞÜK: json.tool
-def test_dusuk_json_tool_bicimlendirici_haric_gecer(liste):
-    assert _red(f"curl -X POST {A} -d '{{\"url\":\"{HU}\"}}' | python3 -m json.tool") is False
+def test_dusuk_json_tool_bicimlendirici_artik_red(liste):
+    """K-8e-10: json.tool istisnası kalktı (gölge modül); biçimlendirme ayrı komutta jq ile."""
+    assert _red(f"curl -X POST {A} -d '{{\"url\":\"{HU}\"}}' | python3 -m json.tool") is True
     assert _red(f"curl -X POST {A} -d '{{\"url\":\"{HU}\"}}' | python3 -m json.tool --sort-keys") \
-        is False
+        is True
 
 
 def test_dusuk_json_tool_marka_red_ve_kod_tasirsa_red(liste):

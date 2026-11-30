@@ -261,21 +261,31 @@ def urller(metin: str) -> list[str]:
     return [m.group(1) for m in _URL_RE.finditer(unquote(metin))]
 
 
-def hizmet_ucu_mu(url: str) -> bool:
-    """Index servislerinin kendi alanları (sayfa URL'si sayılmaz)."""
+def hizmet_ucu_mu(url: str, istek_hostlari: Iterable[str] = ()) -> bool:
+    """Index servislerinin kendi alanları ve — YALNIZ isteğin gittiği hostlarda — yolu TAM
+    ``/indexnow`` ile biten IndexNow uçları (Naver, Seznam, Yep …): sayfa URL'si sayılmaz.
+    Başka her URL sayfadır: gövdede / MCP alanında / indexing_submit argümanında yolu
+    ``/indexnow`` ile biten bir URL de (Fable 5. tur)."""
     host = url_host(url)
     return any(_alan_eslesir(host, h) for h in
                ("googleapis.com", "indexnow.org", "bing.com", "yandex.com", "yandex.ru",
-                "google.com"))
+                "google.com")) or (host in set(istek_hostlari) and
+                                   urlparse(url).path.lower().rstrip("/").endswith("/indexnow"))
 
 
 def index_ucu_mu(url: str) -> bool:
-    """Indexing API, IndexNow (api.indexnow.org, Bing, Yandex) ya da google.com/ping."""
+    """Indexing API (``/batch/indexing`` dahil), IndexNow (api.indexnow.org ve yolu ``/indexnow``
+    olan HER host), Bing Webmaster ``/Submit*`` (SubmitUrl/SubmitFeed/SubmitContent), Search
+    Console site haritası gönderme/silme (``/webmasters/…/sitemaps/<harita>``; liste GET'i
+    değil) ya da google.com/ping. ``urlInspection`` salt okumadır, sayılmaz."""
     host, yol = url_host(url), urlparse(url).path.lower()
     if host == "indexing.googleapis.com" or _alan_eslesir(host, "indexnow.org"):
         return True
-    if any(_alan_eslesir(host, h) for h in ("bing.com", "yandex.com", "yandex.ru")):
-        return "/indexnow" in yol
+    if "/indexnow" in yol or (_alan_eslesir(host, "bing.com") and "/submit" in yol):
+        return True
+    if _alan_eslesir(host, "googleapis.com") and (
+            "/indexing/" in yol or ("/webmasters/" in yol and "/sitemaps/" in yol)):
+        return True
     return _alan_eslesir(host, "google.com") and yol.startswith("/ping")
 
 

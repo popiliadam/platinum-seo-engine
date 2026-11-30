@@ -45,15 +45,17 @@ either can deny. READ-ONLY: the gate writes no state.
 """
 from __future__ import annotations
 
+import importlib.machinery
 import json
 import os
 import re
 import shlex
 import sys
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 # Make ``scripts.*`` importable when run as a bare hook subprocess (mirrors
 # validate_content_write.py / denetci.py — do NOT rely on cwd).
@@ -1333,14 +1335,89 @@ def _is_index_hit(hit: Hit) -> bool:
     return "://" in hit.target and kesim_guard.index_ucu_mu(hit.target)
 
 
+# Uç alan adının şemasız / değişkenli geçişi (``H=indexing.googleapis.com; https://$H/…``,
+# ``--connect-to …:indexing.googleapis.com:443``) — Fable O4: çıplak dizgi de index sayılır.
+_INDEX_HOST_RE = re.compile(
+    r"(?<![a-z0-9-])(?:indexing\.googleapis\.com|indexnow\.org|google\.com/ping)"
+    r"|\.[a-z0-9-]+/indexnow|bing\.com/[^\s'\"]*/submit|urlnotifications:publish|/batch/indexing")
+# Salt okuma istisnasını boşa çıkaran kabuk yapıları: ikame / süreç ikamesi (Fable 2. tur O4-a).
+_SUBSTITUTION_MARKS = ("$", "`", "<(", ">(")
+_QUOTE_STRIP = str.maketrans("", "", "'\"\\")
+_UNQUOTE_ROUNDS = 5
+_YAZIM_ESITLE = str.maketrans({"\u00ad": None, "\u200b": None, "\u200c": None, "\u200d": None,
+                               "\u2060": None, "\ufeff": None, "\u3002": ".", "\uff0e": ".",
+                               "\uff61": "."})
+
+
+def _decoded_lower(text: str) -> str:
+    """Yüzde-kodlaması (iç içe dahil) çözülmüş, yazımı eşitlenmiş (NFKC; yumuşak tire ve sıfır
+    genişlik karakterleri silinmiş; ``。`` ``．`` ``｡`` → ``.``), küçük harfli metin (Fable 5. tur:
+    ``ｍarka``, ``marka\u00ad-a``, ``marka-a.com。tr``)."""
+    for _ in range(_UNQUOTE_ROUNDS):
+        decoded = unquote(text)
+        if decoded == text:
+            break
+        text = decoded
+    return unicodedata.normalize("NFKC", text).translate(_YAZIM_ESITLE).lower()
+
+
 def _has_index_endpoint(text: str) -> bool:
-    """Indexing API / IndexNow (Bing, Yandex, api.indexnow.org) / google.com/ping URL'si."""
-    return any(kesim_guard.index_ucu_mu(u) for u in kesim_guard.urller(text))
+    """Indexing API / IndexNow (Bing, Yandex, api.indexnow.org) / google.com/ping URL'si ya da
+    uç alan adının çıplak dizgisi (gövde dosyası / çalıştırılan betik metni)."""
+    return any(kesim_guard.index_ucu_mu(u) for u in kesim_guard.urller(text)) or \
+        _INDEX_HOST_RE.search(_decoded_lower(text)) is not None
 
 
-def _page_urls(text: str) -> list[str]:
-    """Metindeki sayfa URL'leri (iç içe ve yüzde-kodlu dahil; hizmet uçları hariç)."""
-    return [u for u in kesim_guard.urller(text) if not kesim_guard.hizmet_ucu_mu(u)]
+def _shell_joined(command: str) -> str:
+    """Kabuğun tırnak birleştirmesinden ve ``\\``+satır sonu silmesinden sonraki metin
+    (``"index""now"``, ``index\\⏎now`` → ``indexnow``). Çözümlenemezse (kesme işaretli yorum,
+    heredoc) tırnakları ve ters eğik çizgileri silinmiş metne düşer (Fable 3. tur)."""
+    text = command.replace("\\\n", "")
+    try:
+        return " ".join(shlex.split(text))
+    except ValueError:
+        return text.translate(_QUOTE_STRIP)
+
+
+def _command_names_endpoint(command: str) -> bool:
+    """Komutta (ham metinde ya da kabuk sonrası belirteçlerde) index ucu URL'si ya da uç alan
+    adının çıplak dizgisi var mı. Çıplak dizgi, bütün segmentleri yalnız okuyan komutlardan
+    oluşan ve ikame (``$``, ters tırnak, ``<(``, ``>(``) içermeyen komutta (``grep … | head``)
+    sayılmaz; ``echo <uç> | xargs …``, ``H=<uç>; curl https://$H/…``, ``cat <(curl …)`` sayılır."""
+    texts = [command, _shell_joined(command)]
+    if any(kesim_guard.index_ucu_mu(u) for text in texts for u in kesim_guard.urller(text)):
+        return True
+    if not any(_INDEX_HOST_RE.search(_decoded_lower(text)) for text in texts):
+        return False
+    if any(mark in command for mark in _SUBSTITUTION_MARKS):
+        return True
+    heads = [(_segment_tokens(s) or [""])[0].rsplit("/", 1)[-1] for s in _split_segments(command)]
+    return not heads or not all(h in _READ_ONLY_TOKENS for h in heads)
+
+
+def _page_urls(text: str, request_hosts: frozenset[str] = frozenset()) -> list[str]:
+    """Metindeki sayfa URL'leri (iç içe ve yüzde-kodlu dahil; hizmet uçları hariç). Yolu
+    ``/indexnow`` ile biten URL yalnız ``request_hosts``'ta (curl/wget istek hostu) uçtur."""
+    return [u for u in kesim_guard.urller(text)
+            if not kesim_guard.hizmet_ucu_mu(u, request_hosts)]
+
+
+def _request_hosts(payload: dict) -> frozenset[str]:
+    """(a) biçimindeki tek, düz curl/wget komutunun istek URL'lerinin hostları; başka her
+    araçta (MCP, indexing_submit, betik) boş."""
+    hosts: set[str] = set()
+    for name, ti in _tool_variants(payload.get("tool_name") or "", payload.get("tool_input")):
+        command = _bash_command(name, ti)
+        if not command or not _shell_plain(command):
+            continue
+        try:
+            tokens = shlex.split(command)
+        except ValueError:
+            continue
+        if tokens and tokens[0] in _CLIENT_OPTIONS:
+            urls, _bodies, _reason = _client_args(tokens[0], tokens[1:])
+            hosts.update(kesim_guard.url_host(u) for u in urls)
+    return frozenset(hosts)
 
 
 def _resolve(path: str, cwd: str | None) -> Path:
@@ -1395,34 +1472,63 @@ def _module_file(segment: str, cwd: str | None) -> Path | None:
     return None
 
 
-_BODY_VALUE_FLAGS = _BODY_FILE_FLAGS | frozenset({"--data-raw", "-F", "--form"})
-_FILE_BODY_FLAGS = frozenset({"-T", "--upload-file", "--post-file", "--body-file",
-                              "-K", "--config"})
 # Uç adresi değişkende olsa da gövdesi Indexing / IndexNow isteği olan istek. Yalnız HTTP
 # istemcisi argümanlarında ve yorumlayıcı -c/-e kodunda aranır; isteğin açık URL'leri
 # index-dışı bir hosta gidiyorsa işaret tek başına index saydırmaz (N1).
 _INDEX_BODY_MARKER_RE = re.compile(r"URL_UPDATED|URL_DELETED|\burlList\b")
 _HTTP_CLIENTS = frozenset({"curl", "wget", "http", "https", "xh"})
-# Kesimde index içeren bir komutta baştaki komut bunlardan biriyse (heredoc, boru, -c, -,
-# betik … biçimi fark etmez) red; tek istisna kendini sınayan indexing_submit modülü (#3).
-_RUNNER_TOKENS = frozenset({
-    "bash", "sh", "zsh", "dash", "ksh", "fish", "node", "nodejs", "ruby", "perl", "php",
-    "deno", "bun", "osascript", "pwsh", "powershell", "busybox", "tcsh", "csh", "lua",
-    "Rscript",
-})
-_RUNNER_NAME_RE = re.compile(r"(?:pypy|ipython)[0-9.]*")
-# Kod taşımayan, borunun sağında yalnız biçimlendirici olarak kullanılan modüller.
-_FORMATTER_MODULES = frozenset({"json.tool"})
+
+# K-8e-10 (Revise) — İZİN LİSTESİ: kesim varken index içeren Bash komutu varsayılan RED;
+# yalnız (a) açık URL'li doğrudan curl/wget ve (b) eklenti kökünde kanonik indexing_submit.
 _SELF_GUARDED_MODULE = "scripts.production.indexing_submit"
-_SELF_GUARDED_SCRIPTS = (  # kesimi kendisi (kuyruk dahil) sınayan eklenti betikleri
-    os.path.join("scripts", "production", "indexing_submit.py"),
-)
-
-
-def _is_self_guarded(path: Path) -> bool:
-    real = os.path.realpath(path)
-    return any(real == os.path.realpath(os.path.join(_PLUGIN_ROOT, rel))
-               for rel in _SELF_GUARDED_SCRIPTS)
+_SELF_GUARDED_SUBCOMMANDS = frozenset({"submit", "status"})
+_SELF_GUARDED_FLAGS = {"--type": True, "--expect": True, "--cap": True, "--sitemap": True,
+                       "--dry-run": False}  # ad → değer alır mı (indexing_submit._parser)
+# ``-m`` çalışma klasörünü sys.path'in başına koyar: kökteki her içe aktarılabilir üst düzey
+# ad (``tempfile.py``, ``scripts.py``, ``json/__init__.py``, ``sitecustomize.py``…) stdlib'i,
+# bağımlılığı ya da ad alanı paketi ``scripts``'i gölgeler; ``__init__``'siz klasör de ad alanı
+# payıdır (``google/oauth2/`` site-packages'tan önce gelir). Tam girdi eşleşmesi (Fable O2,
+# 2. tur O2-a/b): içe aktarılabilir dosya yalnız ``conftest.py``; tanımlayıcı adlı klasör yalnız
+# repodaki üst düzey klasörler (``git ls-tree -d HEAD``; testle eşitlenir), ``__pycache__`` ve
+# kurulu kökteki çalışma klasörleri ``outputs`` / ``projects`` / ``shared`` (Fable 3. tur YÜKSEK).
+_PLUGIN_ROOT_FILES = frozenset({"conftest.py"})
+_PLUGIN_DIRS = frozenset({"commands", "docs", "hooks", "rules", "schemas", "scripts", "skills",
+                          "templates", "tests", "__pycache__",
+                          "outputs", "projects", "shared"})  # çalışma klasörleri (gerçek kök)
+# Tırnak dışında: ayırıcı, yönlendirme, ikame, kaçış, glob, yorum. Çift tırnak içinde: ikame.
+_UNQUOTED_UNSAFE = frozenset(";&|<>()`$\\\n\r*?[]{}#")
+_DQ_UNSAFE = frozenset("$`\\")
+_LITERAL_URL_RE = re.compile(r"(?i)https?://[^\s{}\[\]]+")
+# İzinli istemci seçenekleri: (uzun ad → tür, kısa harf → tür, tam belirteçler); tür None =
+# değer almaz, "v" = değer (başlık vb.; sayfa URL'si sayılmaz), "b" = gövde (en çok bir kez),
+# "u" = istek URL'si. Listede olmayan her seçenek → red.
+_CLIENT_OPTIONS = {
+    "curl": ({
+        **dict.fromkeys(("--silent", "--show-error", "--fail", "--fail-with-body", "--include",
+                         "--verbose", "--location", "--get", "--compressed", "--insecure",
+                         "--head", "--globoff", "--disable", "--http1.1", "--http2")),
+        **dict.fromkeys(("--request", "--header", "--output", "--write-out", "--max-time",
+                         "--connect-timeout", "--retry", "--user-agent", "--dump-header"), "v"),
+        **dict.fromkeys(("--data", "--data-raw", "--data-binary", "--data-ascii", "--json"), "b"),
+        "--url": "u",
+    }, {**dict.fromkeys("sSfivLGkIgq"), **dict.fromkeys("XHowmAD", "v"), "d": "b"}, frozenset()),
+    "wget": ({
+        **dict.fromkeys(("--quiet", "--server-response", "--verbose", "--no-verbose",
+                         "--no-config")),
+        **dict.fromkeys(("--output-document", "--header", "--method", "--timeout", "--tries",
+                         "--user-agent"), "v"),
+        **dict.fromkeys(("--body-data", "--post-data"), "b"),
+    }, {**dict.fromkeys("qSv"), **dict.fromkeys("OTtU", "v")}, frozenset({"-nv"})),
+}
+# İstemcinin kendiliğinden okuduğu kullanıcı ayar dosyaları (dolaylı gövde/URL kaynağı) ve
+# onları kapatan ilk argüman.
+_CLIENT_RC = {
+    "curl": ("-q", "--disable", ("$CURL_HOME/.curlrc", "$XDG_CONFIG_HOME/curlrc",
+                                 "$XDG_CONFIG_HOME/.curlrc", "~/.curlrc", "~/.config/curlrc",
+                                 "~/.config/.curlrc")),
+    "wget": ("--no-config", "--no-config", ("$WGETRC", "$XDG_CONFIG_HOME/wget/wgetrc",
+                                            "~/.wgetrc", "~/.config/wget/wgetrc")),
+}
 
 
 def _index_script_texts(command: str, cwd: str | None) -> list[tuple[Path, str]]:
@@ -1445,9 +1551,11 @@ def _segment_tokens(segment: str) -> list[str]:
 
 
 def _marker_says_index(text: str, urls: list[str]) -> bool:
-    """İşaret var ve istek URL'si yok (değişkende) ya da bir index ucu."""
+    """İşaret var ve istek URL'si yok, değişkenli (``$``) ya da bir index ucu."""
     if _INDEX_BODY_MARKER_RE.search(text) is None:
         return False
+    if any("$" in u for u in urls):  # uç adresi değişkende (Fable O4)
+        return True
     public = [u for u in urls if not _is_loopback_host(_host(u))]
     return not public or any(kesim_guard.index_ucu_mu(u) for u in public)
 
@@ -1463,91 +1571,218 @@ def _marker_index(command: str) -> bool:
     return False
 
 
-_CODE_FLAGS = frozenset({"-c", "-e", "--eval", "--command"})
+def _names_self_guarded(command: str) -> bool:
+    """Komut eklentinin gönderim modülünü / betiğini çalıştırıyor mu (``-m <modül>`` ya da
+    yorumlayıcının ilk dosya argümanı ``indexing_submit.py``). Dosyanın içeriği nereden
+    yüklenirse yüklensin (gölge modül, uç adresi gizli) bu bir index işlemidir."""
+    for segment in _split_segments(command):
+        toks = _tokenize(segment)
+        for k, tok in enumerate(toks):
+            if tok == _SELF_GUARDED_MODULE and k and toks[k - 1] == "-m":
+                return True
+            if tok.rsplit("/", 1)[-1] != "indexing_submit.py":
+                continue
+            p = k - 1
+            while p >= 0 and toks[p].startswith("-"):
+                p -= 1
+            if p >= 0 and _is_interpreter(toks[p].rsplit("/", 1)[-1]):
+                return True
+    return False
 
 
-def _is_canonical_self_guarded(tokens: list[str], segment: str, piped_in: bool) -> bool:
-    """Yalnız KANONİK biçim: ``python* -m scripts.production.indexing_submit …`` — Python
-    yorumlayıcısı, tokens[1] == "-m", tokens[2] == modül; segmentte kod taşıyan bayrak,
-    heredoc ya da boru girdisi yok. Kabuk / Python dışı çalıştırıcı asla istisna olmaz."""
-    bare = tokens[0].rsplit("/", 1)[-1] if tokens else ""
-    if not (bare.startswith("python") and _is_interpreter(bare)):
-        return False
-    if len(tokens) < 3 or tokens[1] != "-m" or tokens[2] != _SELF_GUARDED_MODULE:
-        return False
-    code_flag = any(t in _CODE_FLAGS or (t.startswith("-c") and len(t) > 2) for t in tokens[3:])
-    return not (code_flag or "<<" in segment or piped_in)
+def _shell_plain(command: str) -> bool:
+    """Kabuğun komutu değiştirmeden yürüteceği tek, düz komut mu: tırnak dışında ayırıcı,
+    boru, yönlendirme, heredoc, ikame, kaçış, glob ya da yorum yok; çift tırnak içinde
+    ``$`` / ters tırnak / kaçış yok; tırnaklar kapalı."""
+    quote = ""
+    for ch in command:
+        if quote == "'":
+            quote = "" if ch == "'" else quote
+        elif quote == '"':
+            if ch in _DQ_UNSAFE:
+                return False
+            quote = "" if ch == '"' else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in _UNQUOTED_UNSAFE:
+            return False
+    return not quote
 
 
-def _is_runner_name(token: str) -> bool:
-    bare = token.rsplit("/", 1)[-1]
-    return _is_interpreter(bare) or bare in _RUNNER_TOKENS or bool(_RUNNER_NAME_RE.fullmatch(bare))
+def _next_value(tok: str, rest: str, args: list[str], i: int) -> tuple[str | None, int]:
+    """Seçeneğin değeri (bitişik ya da sonraki belirteç) ve yeni konum."""
+    if rest:
+        return rest, i
+    return (args[i], i + 1) if i < len(args) else (None, i)
 
 
-def _is_formatter(tokens: list[str], segment: str) -> bool:
-    """``python* -m json.tool [--seçenek…]`` — kod taşımayan biçimlendirici."""
-    bare = tokens[0].rsplit("/", 1)[-1] if tokens else ""
-    return (bare.startswith("python") and _is_interpreter(bare) and len(tokens) >= 3
-            and tokens[1] == "-m" and tokens[2] in _FORMATTER_MODULES
-            and all(t.startswith("--") for t in tokens[3:]) and "<<" not in segment)
+def _client_args(tool: str, args: list[str]) -> tuple[list[str], list[str], str | None]:
+    """(istek URL'leri, gövdeler, red nedeni) — yalnız izin listesindeki seçenekler; değer
+    ``@`` ile başlamaz (dosya / stdin); konumsal argüman yalnız açık ``http(s)://`` URL'si;
+    gövde seçeneği en çok bir kez (curl birden çok gövdeyi birleştirir); istek URL'sinde ve
+    gövdede ters eğik çizgi yok (JSON ``\\/`` / ``\\u`` kaçışı URL'yi gizler)."""
+    longs, shorts, exact = _CLIENT_OPTIONS[tool]
+    urls: list[str] = []
+    bodies: list[str] = []
+    i = 0
+    while i < len(args):
+        tok, i = args[i], i + 1
+        kind, value = None, None
+        if tok in exact:
+            continue
+        if tok.startswith("--"):
+            name, eq, inline = tok.partition("=")
+            if name not in longs or (longs[name] is None and eq):
+                return urls, bodies, f"izin listesinde olmayan {tool} seçeneği ({tok[:40]})"
+            kind = longs[name]
+            if kind is not None:
+                value, i = (inline, i) if eq else _next_value(tok, "", args, i)
+        elif tok.startswith("-") and len(tok) > 1:
+            for j, ch in enumerate(tok[1:], 1):
+                if ch not in shorts:
+                    return urls, bodies, f"izin listesinde olmayan {tool} seçeneği ({tok[:40]})"
+                kind = shorts[ch]
+                if kind is not None:
+                    value, i = _next_value(tok, tok[j + 1:], args, i)
+                    break
+        else:
+            kind, value = "u", tok
+        if kind is None:
+            continue
+        if value is None or value.startswith("@"):
+            return urls, bodies, f"{tool} değeri dosyadan / stdin'den ya da eksik ({tok[:40]})"
+        if kind in ("u", "b") and "\\" in value:
+            return urls, bodies, f"istek adresinde / gövdede ters eğik çizgi var ({tok[:40]})"
+        if kind == "b":
+            bodies.append(value)
+            if len(bodies) > 1:
+                return urls, bodies, f"{tool} gövde seçeneği birden çok kez verilmiş ({tok[:40]})"
+        if kind == "u":
+            if not _LITERAL_URL_RE.fullmatch(value):
+                return urls, bodies, f"istek adresi açık http(s) URL'si değil ({value[:60]})"
+            urls.append(value)
+    return urls, bodies, None
 
 
-def _runs_interpreter(tokens: list[str], segment: str = "", piped_in: bool = False) -> bool:
-    """Segmentteki HERHANGİ bir belirteç (yol öneki atılmış ad) yorumlayıcı ya da kabuk mu
-    (`uv run python`, `( python3`, `ssh host python3`, `exec -a x bash` …). Tek istisnalar:
-    baştaki komutu kanonik ``python -m scripts.production.indexing_submit`` ya da kod
-    taşımayan ``python -m json.tool`` olan ve başka yorumlayıcı belirteci içermeyen segment."""
-    runners = [t for t in _tokenize(segment) if _is_runner_name(t)] if segment else (
-        [tokens[0]] if tokens and _is_runner_name(tokens[0]) else [])
-    if not runners:
-        return False
-    if len(runners) > 1 or not tokens or tokens[0] != runners[0]:
-        return True
-    return not (_is_canonical_self_guarded(tokens, segment, piped_in)
-                or _is_formatter(tokens, segment))
-
-
-def _segments_with_pipe(command: str) -> list[tuple[str, bool]]:
-    """(segment, önceki ayırıcı boru mu) — boru girdisi alan segmenti işaretlemek için."""
-    parts = re.split(r"(&&|\|\||;|\n|\|)", command)
-    out: list[tuple[str, bool]] = []
-    prev = ""
-    for i in range(0, len(parts), 2):
-        if parts[i].strip():
-            out.append((parts[i], prev == "|"))
-        prev = parts[i + 1] if i + 1 < len(parts) else ""
-    return out
-
-
-def _body_reason(tokens: list[str]) -> str | None:
-    for i, tok in enumerate(tokens):
-        if "$" in tok:
-            return f"değişkenli / komut ikameli URL ya da gövde ({tok[:60]})"
-        flag = tok.split("=", 1)[0]
-        value = tok.split("=", 1)[1] if "=" in tok and flag in _BODY_VALUE_FLAGS else (
-            tokens[i + 1] if tok in _BODY_VALUE_FLAGS and i + 1 < len(tokens) else None)
-        attached = len(tok) > 2 and tok[:2] in ("-K", "-T") and not tok.startswith("--")
-        if flag in _FILE_BODY_FLAGS or attached or tok.startswith("-d@") or (
-                value is not None and value.startswith("@")):
-            return f"gövde/ayar dosyadan ya da stdin'den okunuyor ({tok} {value or ''})".strip()
+def _rc_file_present(tool: str, args: list[str]) -> str | None:
+    """İstemcinin kendiliğinden okuyacağı bir kullanıcı ayar dosyası var mı (ilk argüman
+    onu kapatmıyorsa)."""
+    off_short, off_long, paths = _CLIENT_RC[tool]
+    if args and args[0] in (off_short, off_long):
+        return None
+    for raw in paths:
+        if raw.startswith("$") and not os.environ.get(raw[1:].split("/", 1)[0]):
+            continue
+        path = Path(os.path.expanduser(os.path.expandvars(raw)))
+        if path.is_file():
+            return f"{tool} ayar dosyası var ({path.name}); ilk argüman olarak {off_short} ver"
     return None
 
 
-def _indirect_reason(command: str, scripts: list[tuple[Path, str]]) -> str | None:
-    """Index işleminde URL'ler komut metninden kesin okunamıyorsa nedeni (N2, yapısal):
-    satır içi kod, dolaylı gövde/ayar, değişken; index ucuna giden her betik (eklentinin
-    kendini sınayan indexing_submit.py'si hariç)."""
-    for segment, piped_in in _segments_with_pipe(command):
-        tokens = _segment_tokens(segment)
-        if _runs_interpreter(tokens, segment, piped_in):
-            return f"index içeren komutta yorumlayıcı/kabuk ({tokens[0].rsplit('/', 1)[-1]})"
-        reason = _body_reason(tokens)
-        if reason:
-            return reason
-    for path, _text in scripts:
-        if not _is_self_guarded(path):
-            return f"index ucuna giden betik ({path.name}); kesimde yalnız açık URL'li doğrudan istek"
+def _client_reason(tool: str, args: list[str]) -> str | None:
+    """(a) Doğrudan curl/wget: izinli seçenekler, en az bir açık istek URL'si, ayar dosyası
+    yok; sayfa URL'leri YALNIZ istek URL'lerinden ve gövdeden (kabuk sonrası belirteçler;
+    başlık değerleri sayılmaz) alınır, boş olmamalı ve hepsi hariç alan adında olmalı."""
+    urls, bodies, reason = _client_args(tool, args)
+    if reason:
+        return reason
+    if not urls:
+        return f"{tool} isteğinin adresi komutta açık değil"
+    hosts = frozenset(kesim_guard.url_host(u) for u in urls)
+    pages = [u for value in (*urls, *bodies) for u in _page_urls(value, hosts)]
+    if not pages:
+        return f"{tool} isteğinin sayfa URL'si istek adresinde / gövdede açık değil"
+    engelli, neden = kesim_guard.index_engelli(pages)
+    if engelli:
+        return neden
+    return _rc_file_present(tool, args)
+
+
+def _brand_domain_reason(tokens: list[str]) -> str | None:
+    """Kesimdeki bir markanın alan adı herhangi bir belirteçte (yüzde-kodu çözülmüş, büyük /
+    küçük harf duyarsız) çıplak dizgi olarak geçiyorsa red nedeni (Fable Y1)."""
+    try:
+        kesim = kesim_guard.kesim_yukle()
+    except Exception:  # okunamayan kesim.json'u index_engelli kapalı başarısızlıkla reddeder
+        return None
+    if kesim is None:
+        return None
+    text = "\n".join(_decoded_lower(tok) for tok in tokens)
+    for marka in kesim.markalar:
+        for alan in marka.alan_adlari:
+            pattern = r"(?<![a-z0-9-])" + re.escape(kesim_guard.alan_norm(alan)) + r"(?![a-z0-9-])"
+            if re.search(pattern, text):
+                return f"kesimdeki marka alan adı komutta geçiyor ({alan})"
     return None
+
+
+def _shadowing_modules(root: str) -> list[str]:
+    """Kökte bilinen eklenti girdileri dışındaki içe aktarılabilir dosyalar ve tanımlayıcı adlı
+    klasörler (``__init__``'li ya da ad alanı payı)."""
+    suffixes = tuple(importlib.machinery.all_suffixes())
+    found: set[str] = set()
+    for entry in Path(root).iterdir():
+        if entry.is_dir():
+            if entry.name.isidentifier() and entry.name not in _PLUGIN_DIRS:
+                found.add(entry.name + "/")
+        elif entry.name.endswith(suffixes) and entry.name not in _PLUGIN_ROOT_FILES:
+            found.add(entry.name)
+    return sorted(found)
+
+
+def _self_guarded_reason(tokens: list[str], cwd: str | None) -> str | None:
+    """(b) ``python3 -m scripts.production.indexing_submit submit|status <slug> <URL>…
+    [--type|--expect|--cap|--sitemap <değer>] [--dry-run]`` — yalnız çalışma klasörü eklenti
+    kökü iken (``-m`` modülü cwd'den yükler) ve kökte gölgeleyen modül yokken. ``-I`` yok:
+    cwd'yi yoldan çıkarır, ``scripts`` yalnız site-packages'tan (gölge) bulunabilir (Fable O3)."""
+    i = 1
+    if tokens[i:i + 2] != ["-m", _SELF_GUARDED_MODULE]:
+        return "python3 yalnız kanonik indexing_submit biçiminde (python3 -m <modül>)"
+    if not cwd or os.path.realpath(cwd) != os.path.realpath(_PLUGIN_ROOT):
+        return "indexing_submit yalnız eklenti kökünde çalıştırılabilir (gölge modül)"
+    shadow = _shadowing_modules(cwd)
+    if shadow:
+        return (f"eklenti kökünde modül gölgeleyebilecek bilinmeyen girdi var "
+                f"({', '.join(shadow)[:80]}); izinli yalnız conftest.py ve klasörler "
+                f"{', '.join(sorted(_PLUGIN_DIRS))}")
+    rest = tokens[i + 2:]
+    if not rest or rest[0] not in _SELF_GUARDED_SUBCOMMANDS:
+        return "indexing_submit alt komutu submit/status değil"
+    positional: list[str] = []
+    j = 1
+    while j < len(rest):
+        tok, j = rest[j], j + 1
+        if not tok.startswith("-"):
+            positional.append(tok)
+            continue
+        name, eq, _inline = tok.partition("=")
+        takes = _SELF_GUARDED_FLAGS.get(name)
+        if takes is None or (not takes and eq):
+            return f"indexing_submit için izinli olmayan seçenek ({tok[:40]})"
+        j += 1 if takes and not eq else 0
+    if len(positional) < 2 or not all(_LITERAL_URL_RE.fullmatch(u) for u in positional[1:]):
+        return "indexing_submit argümanları <slug> <açık URL>… değil"
+    return None
+
+
+def _allowlist_reason(command: str, cwd: str | None) -> str | None:
+    """Kesimde index içeren Bash komutu için red nedeni; None = izinli iki biçimden biri.
+    Varsayılan RED: baştaki komut curl / wget / python3 değilse ya da biçim tutmuyorsa."""
+    if not _shell_plain(command):
+        return "komutta ek segment, boru, yönlendirme, kabuk ikamesi, glob ya da yorum var"
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return "komut çözümlenemedi"
+    head = tokens[0] if tokens else ""
+    brand = _brand_domain_reason(tokens)
+    if brand:
+        return brand
+    if head in _CLIENT_OPTIONS:
+        return _client_reason(head, tokens[1:])
+    if head == "python3":
+        return _self_guarded_reason(tokens, cwd)
+    return f"baştaki komut izin listesinde değil ({head[:40]}); yalnız curl/wget ya da indexing_submit"
 
 
 def _index_texts(payload: dict, hits: list[Hit]) -> tuple[list[str], str | None] | None:
@@ -1557,16 +1792,18 @@ def _index_texts(payload: dict, hits: list[Hit]) -> tuple[list[str], str | None]
     reason: str | None = None
     for name, ti in _tool_variants(payload.get("tool_name") or "", payload.get("tool_input")):
         if _is_mcp_submit_tool(name) and isinstance(ti, dict):
-            texts.extend(v for v in ti.values() if isinstance(v, str))
+            values = [v for v in ti.values() if isinstance(v, str)]
+            texts.extend(values)
+            reason = reason or _brand_domain_reason(values)  # MCP'de de marka çıplak dizgi
         command = _bash_command(name, ti)
         if not command:
             continue
         scripts = _index_script_texts(command, payload.get("cwd"))
         bodies = [_request_bodies(_tokenize(seg), command)[0] for seg in _split_segments(command)]
-        is_index = is_index or bool(scripts) or _has_index_endpoint(command) or \
+        is_index = is_index or bool(scripts) or _command_names_endpoint(command) or \
             any(_has_index_endpoint(b) for b in bodies) or \
-            _marker_index(command)
-        reason = reason or _indirect_reason(command, scripts)
+            _marker_index(command) or _names_self_guarded(command)
+        reason = reason or _allowlist_reason(command, payload.get("cwd"))
         texts.extend([command, *bodies, *(t for _p, t in scripts)])
     return (texts, reason) if is_index else None
 
@@ -1574,7 +1811,8 @@ def _index_texts(payload: dict, hits: list[Hit]) -> tuple[list[str], str | None]
 def _kesim_index_denial(payload: dict, hits: list[Hit]) -> list[str] | None:
     """Kesimdeki bir markaya / hariç olmayan alana index işlemi → red mesajları; değilse None.
 
-    Dolaylı gövde, değişkenli URL ya da URL'leri çalışma anında okuyan betik → red.
+    İzin listesi (K-8e-10): index içeren Bash komutu yalnız `_allowlist_reason`'ın iki
+    biçiminden biriyse ve bütün sayfa URL'leri hariç alan adındaysa geçer; gerisi red.
     kesim.json VARKEN beklenmeyen hata → red (kapalı başarısızlık)."""
     if not kesim_guard.kesim_aktif():
         return None
@@ -1583,8 +1821,9 @@ def _kesim_index_denial(payload: dict, hits: list[Hit]) -> list[str] | None:
         if found is None:
             return None
         texts, reason = found
+        hosts = _request_hosts(payload)
         engelli, neden = kesim_guard.index_engelli(
-            [u for text in texts for u in _page_urls(text)])
+            [u for text in texts for u in _page_urls(text, hosts)])
         if not engelli and reason is not None:
             engelli, neden = True, (f"kesim aktif: index işleminin sayfa URL'leri doğrulanamıyor — "
                                     f"{reason}; URL'leri komutta açıkça ver")

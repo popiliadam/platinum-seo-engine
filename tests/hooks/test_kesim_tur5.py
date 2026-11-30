@@ -174,10 +174,15 @@ def test_ek_m_istisnasi_taklit_edilemez(tmp_path, monkeypatch, cmd):
     assert _ev(cmd)[0] == 2
 
 
+def test_ek_m_pythonpath_onekli_artik_red(tmp_path, monkeypatch):
+    """K-8e-10 izin listesi: PYTHONPATH ataması gölge modül yolu açar → kanonik değil, red."""
+    _mod(tmp_path, monkeypatch)
+    assert _ev(f"PYTHONPATH=x python3 -m scripts.production.indexing_submit submit {HARIC_SLUG} "
+               f"https://{HARIC_ALAN}/a")[0] == 2
+
+
 @pytest.mark.parametrize("cmd", [
     f"python3 -m scripts.production.indexing_submit submit {HARIC_SLUG} https://{HARIC_ALAN}/a",
-    f"PYTHONPATH=x python3 -m scripts.production.indexing_submit submit {HARIC_SLUG} "
-    f"https://{HARIC_ALAN}/a",
 ])
 def test_ek_m_istisnasi_kanonik_bicim_gecer(tmp_path, monkeypatch, cmd):
     _mod(tmp_path, monkeypatch)
