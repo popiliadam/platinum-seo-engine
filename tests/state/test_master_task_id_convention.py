@@ -25,6 +25,7 @@ ad-hoc id invention as a convention.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import warnings
@@ -39,15 +40,21 @@ _CANONICAL = re.compile(r"^T-[0-9]{4,}$")
 _LEGACY_W3W2B = re.compile(r"^MT-W[0-9]+W[0-9]+[A-Z]?-[0-9]+$")
 
 # Non-conforming ids ALREADY on disk, per project, measured 2026-08-08.
+# Keyed by _drift_key(project folder name) — see the pin-key tests below.
 # Lower a number when the ids are actually fixed; never raise one to make the
 # suite green — a rise is new drift and is exactly what this gate exists for.
 KNOWN_DRIFT: dict[str, int] = {
-    "bayder": 0,         # MT-NNN renamed 2026-08-20; owner made it permanent 2026-10-02
-    "bigcat-tr": 0,      # QW-NNN gone with the 2026-10-13/14 master rebuild
-    "dentnotion": 0,     # T-NNN-NN / MT-FIYAT-NN gone with the 2026-10-13/14 rebuild
-    "katrenur-tr": 0,    # T-0026-V gone with the 2026-10-13/14 rebuild
-    "rkturizm-tr": 1,    # T-PIVOT-15G
+    "6c6506b57027": 0,  # MT-NNN renamed 2026-08-20; owner made it permanent 2026-10-02
+    "9d519beff6d2": 0,  # QW-NNN gone with the 2026-10-13/14 master rebuild
+    "c1adcd67d0bf": 0,  # T-NNN-NN / MT-FIYAT-NN gone with the 2026-10-13/14 rebuild
+    "1c5ba8c30d2f": 0,  # T-0026-V gone with the 2026-10-13/14 rebuild
+    "7866be332958": 1,  # T-PIVOT-15G
 }
+
+
+def _drift_key(slug: str) -> str:
+    """KNOWN_DRIFT key for a project folder name: unnormalised SHA-256, 12 hex digits."""
+    return hashlib.sha256(slug.encode("utf-8")).hexdigest()[:12]
 
 
 def conforms(task_id: str) -> bool:
@@ -71,13 +78,13 @@ def test_conforming_ids_are_accepted(task_id: str) -> None:
 
 
 @pytest.mark.parametrize("task_id", [
-    "MT-001",         # bayder
-    "QW-001",         # bigcat-tr
-    "T-301-01",       # dentnotion
-    "T-PIL-PEK-01",   # dentnotion
-    "MT-FIYAT-01",    # dentnotion — NOT the W3W2B batch the rule exempts
-    "T-0026-V",       # katrenur-tr
-    "T-PIVOT-15G",    # rkturizm-tr
+    "MT-001",         # 6c6506b57027
+    "QW-001",         # 9d519beff6d2
+    "T-301-01",       # c1adcd67d0bf
+    "T-PIL-PEK-01",   # c1adcd67d0bf
+    "MT-FIYAT-01",    # c1adcd67d0bf — NOT the W3W2B batch the rule exempts
+    "T-0026-V",       # 1c5ba8c30d2f
+    "T-PIVOT-15G",    # 7866be332958
     "T-001",          # too few digits for the canonical form
     "t-0001",         # wrong case
     "",
@@ -88,6 +95,35 @@ def test_ad_hoc_ids_are_rejected(task_id: str) -> None:
 
 def test_nonconforming_preserves_only_the_offenders() -> None:
     assert nonconforming(["T-0001", "MT-001", "MT-W3W2B-002", "QW-001"]) == ["MT-001", "QW-001"]
+
+
+# --- the pin keys: hashed project slugs, never the slugs themselves ---------
+# This repo must not carry real client names (tests/ci/test_client_scrub_guard.py),
+# so KNOWN_DRIFT is keyed by a pseudonym: the first 12 hex digits of the SHA-256 of
+# the project folder name, unnormalised. A pseudonym, not anonymity — anyone who
+# guesses a slug can confirm it. An unmatched key falls back to 0, which fails
+# closed for any project that still carries drift.
+
+_DRIFT_KEY_RE = re.compile(r"^[0-9a-f]{12}$")
+
+
+def test_drift_key_is_unnormalised_sha256_prefix() -> None:
+    assert _drift_key("ornek-proje-tr") == hashlib.sha256(b"ornek-proje-tr").hexdigest()[:12]
+    assert _drift_key("Ornek-Proje-TR") != _drift_key("ornek-proje-tr")
+
+
+def test_known_drift_keys_are_hashes_not_slugs() -> None:
+    bad = [k for k in KNOWN_DRIFT if not _DRIFT_KEY_RE.match(k)]
+    assert not bad, f"{len(bad)} KNOWN_DRIFT key(s) are not 12-hex-digit slug hashes"
+
+
+def test_known_drift_pins_only_go_down() -> None:
+    # The re-key moved names, not numbers (2026-11-30: five pins summing to 1).
+    # Lowering a pin with its fix keeps this green; raising one, or adding a new
+    # non-zero pin, turns it red — the same direction as the ratchet itself.
+    assert len(KNOWN_DRIFT) == 5
+    assert all(v >= 0 for v in KNOWN_DRIFT.values())
+    assert sum(KNOWN_DRIFT.values()) <= 1
 
 
 # --- the ratchet over the bound workspace ------------------------------------
@@ -138,7 +174,8 @@ def test_task_id_drift_does_not_grow(workbook: Path) -> None:
     """Per-project non-conforming count must equal its pin — exactly."""
     slug = workbook.parent.name
     offenders = nonconforming(_master_task_ids(workbook))
-    pinned = KNOWN_DRIFT.get(slug, 0)
+    key = _drift_key(slug)
+    pinned = KNOWN_DRIFT.get(key, 0)
     if len(offenders) > pinned:
         fresh = offenders[pinned:] if pinned else offenders
         pytest.fail(
@@ -149,7 +186,7 @@ def test_task_id_drift_does_not_grow(workbook: Path) -> None:
         )
     assert len(offenders) == pinned, (
         f"{slug}: {len(offenders)} non-conforming ids but pinned at {pinned} — "
-        f"drift was fixed without lowering the pin. Set KNOWN_DRIFT['{slug}'] = "
+        f"drift was fixed without lowering the pin. Set KNOWN_DRIFT['{key}'] = "
         f"{len(offenders)} so the ratchet keeps measuring."
     )
 

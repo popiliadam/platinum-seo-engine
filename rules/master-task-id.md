@@ -40,13 +40,15 @@ olarak duruyordu, yani kimse bakmıyordu. Bağlı workspace tarandığında
 **3677 task içinde 125 uyumsuz kimlik** bulundu, altı projede, altı ayrı
 şekilde:
 
-| proje | adet | şekil |
+| proje anahtarı¹ | adet | şekil |
 |---|---:|---|
-| dentnotion | 64 | `T-301-01`, `T-PIL-PEK-01`, `MT-FIYAT-NN` (19'u) |
-| bayder | 54 | `MT-NNN` |
-| bigcat-tr | 5 | `QW-NNN` |
-| katrenur-tr | 1 | `T-0026-V` |
-| rkturizm-tr | 1 | `T-PIVOT-15G` |
+| `c1adcd67d0bf` | 64 | `T-301-01`, `T-PIL-PEK-01`, `MT-FIYAT-NN` (19'u) |
+| `6c6506b57027` | 54 | `MT-NNN` |
+| `9d519beff6d2` | 5 | `QW-NNN` |
+| `1c5ba8c30d2f` | 1 | `T-0026-V` |
+| `7866be332958` | 1 | `T-PIVOT-15G` |
+
+¹ Gerçek müşteri adı depoya yazılmaz (`tests/ci/test_client_scrub_guard.py`); anahtar, proje klasör adının SHA-256'sının ilk 12 hanesidir (`tests/state/test_master_task_id_convention.py::_drift_key`, `KNOWN_DRIFT` ile aynı). Takma addır, anonim değildir.
 
 ### Yeniden adlandırılabilirlik ölçümü
 
@@ -61,7 +63,7 @@ olarak duruyordu, yani kimse bakmıyordu. Bağlı workspace tarandığında
 
 Yani "hepsi askıda referans bırakır" doğru değil: 97'si yalnız `master_task`
 sayfasında duruyor ve teknik olarak güvenle yeniden adlandırılabilir. Yalnız 28'i
-(bigcat-tr 5, dentnotion 23) append-only deftere yazılmış durumda.
+(`9d519beff6d2` 5, `c1adcd67d0bf` 23) append-only deftere yazılmış durumda.
 
 ### Verilen karar — 2026-08-08
 
