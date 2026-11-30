@@ -209,10 +209,13 @@ def test_crm_task_id_survives_a_real_write(tmp_path: Path) -> None:
     assert events_writer._REDACTED not in persisted
 
 
+# Explicit ids: pytest would otherwise join the fragments back into a full
+# key-shaped node id and write it to .pytest_cache/v/cache/nodeids, which
+# ci.yml step 6 (secret-grep) scans after step 4.
 @pytest.mark.parametrize("secret", [
-    _SK + _TAIL,
-    _SK + "proj-" + _TAIL,
-    _SK + "ant-" + _TAIL,
+    pytest.param(_SK + _TAIL, id="plain"),
+    pytest.param(_SK + "proj-" + _TAIL, id="proj"),
+    pytest.param(_SK + "ant-" + _TAIL, id="ant"),
 ])
 @pytest.mark.parametrize("prefix", ["", " ", "=", '"', "'", ":", "(", "\n", "_"])
 def test_standalone_sk_keys_are_still_redacted(secret: str, prefix: str) -> None:
